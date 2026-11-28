@@ -15,7 +15,7 @@ const loadStoredBillingConfig = unstable_cache(
   },
   // Bump the key when settings were written outside adminSaveBillingConfig (e.g. by SQL),
   // so the next deploy reads them fresh instead of serving the old cached value.
-  ['billing-config', 'v2'],
+  ['billing-config', 'v3'],
   { tags: [BILLING_CONFIG_TAG] },
 )
 
