@@ -475,7 +475,20 @@ function SwitchTypeSheet({
 }
 
 /** Mobile Money details after a manual request, in the phone style. */
-export function PhoneManualRequest({ amount, planName, rows, instructions }: { amount: string; planName: string; rows: Array<[string, string]>; instructions?: string | null }) {
+export function PhoneManualRequest({
+  amount,
+  planName,
+  rows,
+  instructions,
+  onShowDetails,
+}: {
+  amount: string;
+  planName: string;
+  rows: Array<[string, string]>;
+  instructions?: string | null;
+  /** Reopens the payment details popup, where each detail can be copied. */
+  onShowDetails?: () => void;
+}) {
   return (
     <section className="rounded-2xl border border-ql-amber/40 bg-ql-amber/[0.06] p-4 text-[13px]">
       <p className="flex items-center gap-2 font-ql-mono text-[11px] uppercase tracking-[0.08em] text-ql-amber">
@@ -493,6 +506,11 @@ export function PhoneManualRequest({ amount, planName, rows, instructions }: { a
         ))}
       </dl>
       {instructions ? <p className="mt-2 leading-snug text-ql-muted">{instructions}</p> : null}
+      {onShowDetails ? (
+        <button type="button" onClick={onShowDetails} className={qlButton("ghost", "mt-3 min-h-11 w-full rounded-xl text-[13px]")}>
+          Show details to copy
+        </button>
+      ) : null}
     </section>
   );
 }

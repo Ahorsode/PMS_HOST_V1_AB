@@ -4,7 +4,7 @@ import React, { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Check, Clock3, Crown, Monitor, Shield, Smartphone, Tag, User, Users, X } from "lucide-react";
+import { Check, Clock3, Copy, Crown, Monitor, Shield, Smartphone, Tag, User, Users, X } from "lucide-react";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
@@ -25,6 +25,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { BillingCurrency } from "@/lib/farm/countries";
 import { MobilePlans, PhoneManualRequest } from "./MobilePlans";
+import { ManualPaymentDialog, type ManualPaymentDetails } from "./ManualPaymentDialog";
 
 type PlanTypeValue = "SOLO" | "TEAM";
 
@@ -203,7 +204,8 @@ export default function LicenseUpgradeClient({
   const [promoInput, setPromoInput] = useState("");
   const [appliedPromo, setAppliedPromo] = useState<{ code: string; percentOff: number } | null>(null);
   const [isCheckingPromo, startPromoCheck] = useTransition();
-  const [manualRequest, setManualRequest] = useState<{ amount: number; planName: string } | null>(null);
+  const [manualRequest, setManualRequest] = useState<{ amount: number; planName: string; reference: string } | null>(null);
+  const [manualDialogOpen, setManualDialogOpen] = useState(false);
   const extraDiscounts = [farmDiscountPercent, appliedPromo?.percentOff ?? 0].filter((value) => value > 0);
   const [now, setNow] = useState(() => new Date());
   const [isUpgrading, startTransition] = useTransition();
@@ -285,7 +287,12 @@ export default function LicenseUpgradeClient({
           "Upgrade request submitted. Complete payment to activate your plan.",
       );
       if ("totalAmount" in result && typeof result.totalAmount === "number") {
-        setManualRequest({ amount: result.totalAmount, planName: billing.plans[selectedType][tier].name });
+        setManualRequest({
+          amount: result.totalAmount,
+          planName: billing.plans[selectedType][tier].name,
+          reference: "reference" in result && typeof result.reference === "string" ? result.reference : "",
+        });
+        setManualDialogOpen(true);
       }
       router.refresh();
     });
@@ -359,9 +366,22 @@ export default function LicenseUpgradeClient({
       ? "No active plan"
       : billing.plans[planType][access.tier as PaidTier].name;
   const phoneFineprint = `${billingCurrency === "GHS" ? "Pay by Mobile Money, card or bank transfer." : "Pay by card in US dollars."} One-time payment, no auto-renew. When the term ends you have ${billing.trial.graceDays} ${billing.trial.graceDays === 1 ? "day" : "days"} to renew before paid features lock. Your records are kept.`;
+  const manualDetails: ManualPaymentDetails | null = manualRequest
+    ? {
+        amountLabel: formatCurrency(manualRequest.amount, billingCurrency),
+        amountValue: manualRequest.amount.toFixed(2),
+        planName: manualRequest.planName,
+        network: billing.manualPayment.network,
+        momoNumber: billing.manualPayment.momoNumber,
+        accountName: billing.manualPayment.accountName,
+        reference: manualRequest.reference,
+        instructions: billing.manualPayment.instructions,
+      }
+    : null;
 
   return (
     <>
+    <ManualPaymentDialog open={manualDialogOpen} onOpenChange={setManualDialogOpen} details={manualDetails} />
     <div className="md:hidden">
       <MobilePlans
         currentLabel={phoneCurrentLabel}
@@ -409,6 +429,7 @@ export default function LicenseUpgradeClient({
                 ...(billing.manualPayment.accountName ? [["Account name", billing.manualPayment.accountName] as [string, string]] : []),
               ]}
               instructions={billing.manualPayment.instructions}
+              onShowDetails={() => setManualDialogOpen(true)}
             />
           ) : null
         }
@@ -573,6 +594,9 @@ export default function LicenseUpgradeClient({
             ) : null}
           </dl>
           {billing.manualPayment.instructions ? <p className="mt-3 leading-6 text-yolk/90">{billing.manualPayment.instructions}</p> : null}
+          <Button variant="outline" size="sm" className="mt-4" onClick={() => setManualDialogOpen(true)}>
+            <Copy className="mr-1.5 h-4 w-4" aria-hidden /> Show details to copy
+          </Button>
         </section>
       ) : null}
 

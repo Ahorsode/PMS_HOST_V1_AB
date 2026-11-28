@@ -134,6 +134,8 @@ export async function requestSubscriptionUpgrade(planType: PlanType, tier: Subsc
       months: normalizedMonths,
       message: 'Upgrade request submitted. Pay by Mobile Money using the details shown, and we will activate your plan.',
       manualPayment: config.manualPayment,
+      // The instructions ask farms to use their farm name as the payment reference.
+      reference: farm.name,
     }
   } catch (error) {
     console.error('Subscription upgrade request error:', error)
