@@ -2,11 +2,12 @@
 
 import { useMemo, useState, useTransition, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { Check, RotateCcw, Save } from 'lucide-react'
+import { RotateCcw } from 'lucide-react'
 import { adminSaveAppSettings, type AdminAppSettings } from '@/lib/actions/admin-settings-actions'
 import { APP_SETTINGS_SECTIONS, type AppSettingsSection, type AppSettingsValue } from '@/lib/settings/schemas'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
+import { UnsavedChangesBar } from '../UnsavedChangesBar'
 import { Checkbox, Input, Textarea, controlClass, fieldStyles } from '@/components/ui/form'
 
 /** The shared field look, for admin controls that can't use Input / Select directly. */
@@ -87,45 +88,29 @@ export function SavedStatus({ settings }: { settings: Pick<AdminAppSettings<AppS
   )
 }
 
-/** The pinned footer for a settings page: status on the left, buttons on the right. */
+/**
+ * The end of a settings form: a "Load defaults" button in the page, and a
+ * save bar that only appears while there are unsaved changes.
+ */
 export function SaveBar({ editor, note }: { editor: SaveBarEditor; note?: ReactNode }) {
   const hasErrors = Object.keys(editor.errors).length > 0
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-fg/[0.08] bg-card pb-[env(safe-area-inset-bottom)]">
-      <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3 sm:px-8 lg:flex-row lg:items-center lg:justify-between">
-        <div className="min-w-0 space-y-1 text-[13px] leading-5">
-          {editor.saveError ? <p className="font-medium text-neg">{editor.saveError}</p> : null}
-          {hasErrors ? (
-            <p className="font-medium text-neg">Fix the fields marked in red to save.</p>
-          ) : editor.isDirty ? (
-            note ?? <p className="text-fg-2">You have unsaved changes.</p>
-          ) : (
-            <p className="flex items-center gap-1.5 text-fg-3">
-              <Check className="h-4 w-4" strokeWidth={1.75} /> All changes saved
-            </p>
-          )}
-        </div>
-        <div className="flex shrink-0 flex-wrap gap-2 [&>*]:min-h-11">
-          <Button type="button" variant="ghost" onClick={editor.loadDefaults} disabled={editor.isSaving}>
-            <RotateCcw className="h-4 w-4" strokeWidth={1.75} /> Load defaults
-          </Button>
-          <Button type="button" variant="outline" onClick={editor.discard} disabled={editor.isSaving || !editor.isDirty}>
-            Discard changes
-          </Button>
-          <Button
-            type="button"
-            variant="accent"
-            onClick={editor.save}
-            disabled={!editor.isDirty || hasErrors}
-            isLoading={editor.isSaving}
-            loadingText="Saving"
-            className="flex-1 sm:flex-none"
-          >
-            <Save className="h-4 w-4" strokeWidth={1.75} /> Save changes
-          </Button>
-        </div>
+    <>
+      <div className="flex justify-end border-t border-fg/[0.08] pt-4">
+        <Button type="button" variant="ghost" onClick={editor.loadDefaults} disabled={editor.isSaving} className="min-h-11">
+          <RotateCcw className="h-4 w-4" strokeWidth={1.75} /> Load defaults
+        </Button>
       </div>
-    </div>
+      <UnsavedChangesBar
+        isDirty={editor.isDirty}
+        isSaving={editor.isSaving}
+        error={editor.saveError ?? (hasErrors ? 'Fix the fields marked in red to save.' : null)}
+        message={note}
+        saveDisabled={hasErrors}
+        onSave={editor.save}
+        onDiscard={editor.discard}
+      />
+    </>
   )
 }
 

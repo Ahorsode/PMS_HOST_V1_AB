@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from 'react'
 import { toast } from 'sonner'
-import { AlertTriangle, CalendarClock, Check, CreditCard, Crown, Laptop, Percent, RotateCcw, Save, ShieldCheck, Smartphone, User, Users } from 'lucide-react'
+import { AlertTriangle, CalendarClock, CreditCard, Crown, Laptop, Percent, RotateCcw, ShieldCheck, Smartphone, User, Users } from 'lucide-react'
 import {
   adminSaveBillingConfig,
   type AdminBillingSettings,
@@ -30,6 +30,7 @@ import {
 import type { PlanType } from '@prisma/client'
 import { cn } from '@/lib/utils'
 import { controlClass } from '@/components/ui/form'
+import { UnsavedChangesBar } from '../UnsavedChangesBar'
 
 /** Number inputs are kept as strings while editing so partial values can be typed. */
 type PlanForm = {
@@ -247,11 +248,22 @@ export default function PlanPricingEditor({ initialSettings }: { initialSettings
               feature access and the public pricing pages.
             </p>
           </div>
-          <p className="text-xs text-zinc-500">
-            {settings.isDefault
-              ? 'Using the built-in defaults (never saved)'
-              : `Last saved ${lastSaved}${settings.updatedBy ? ` by ${settings.updatedBy}` : ''}`}
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-xs text-zinc-500">
+              {settings.isDefault
+                ? 'Using the built-in defaults (never saved)'
+                : `Last saved ${lastSaved}${settings.updatedBy ? ` by ${settings.updatedBy}` : ''}`}
+            </p>
+            <button
+              type="button"
+              onClick={() => setForm(toForm(DEFAULT_BILLING_CONFIG))}
+              disabled={isSaving}
+              className="inline-flex h-11 items-center gap-2 rounded-md border border-zinc-700 px-3 text-sm font-semibold text-zinc-300 transition-colors hover:border-zinc-500 hover:text-white disabled:opacity-50 md:h-9"
+            >
+              <RotateCcw className="h-4 w-4" />
+              Load defaults
+            </button>
+          </div>
         </header>
 
         {settings.storedConfigInvalid ? (
@@ -260,6 +272,83 @@ export default function PlanPricingEditor({ initialSettings }: { initialSettings
             The saved settings could not be read, so the built-in defaults are live. Review the values below and save to fix it.
           </div>
         ) : null}
+
+        <section aria-labelledby="payment-methods-heading" className="rounded-lg border border-zinc-800 bg-zinc-900/40">
+          <div className="flex items-center gap-3 border-b border-zinc-800 px-5 py-4">
+            <CreditCard className="h-5 w-5 text-emerald-200" />
+            <div>
+              <h2 id="payment-methods-heading" className="text-lg font-semibold text-white">Payment methods</h2>
+              <p className="text-xs text-zinc-500">How farms can pay for a plan. Farms only see the methods that are switched on and ready.</p>
+            </div>
+          </div>
+          <div className="grid gap-4 p-5 lg:grid-cols-3">
+            <div className="space-y-4 rounded-md border border-zinc-800 p-4">
+              <label className="flex items-start gap-3">
+                <input type="checkbox" checked={form.paystackEnabled} disabled={isSaving}
+                  onChange={(event) => setForm((current) => ({ ...current, paystackEnabled: event.target.checked }))}
+                  className="mt-0.5 h-5 w-5 accent-[var(--accent)]" />
+                <span>
+                  <span className="block text-sm font-semibold text-zinc-100">Online payment with Paystack</span>
+                  <span className="block text-xs text-zinc-500">Cedis by Mobile Money, card or bank transfer. Also needs the Paystack keys set on the server.</span>
+                </span>
+              </label>
+              <label className="flex items-start gap-3 border-t border-zinc-800 pt-4">
+                <input type="checkbox" checked={form.paystackUsdEnabled} disabled={isSaving || !form.paystackEnabled}
+                  onChange={(event) => setForm((current) => ({ ...current, paystackUsdEnabled: event.target.checked }))}
+                  className="mt-0.5 h-5 w-5 accent-[var(--accent)]" />
+                <span>
+                  <span className="block text-sm font-semibold text-zinc-100">Accept US dollars (farms outside Ghana)</span>
+                  <span className="block text-xs text-zinc-500">
+                    {form.paystackEnabled
+                      ? 'Switch on once Paystack has enabled USD on your account. When off, farms outside Ghana are asked to contact you to pay.'
+                      : 'Switch on online payment first.'}
+                  </span>
+                </span>
+              </label>
+            </div>
+
+            <div className="space-y-3 rounded-md border border-zinc-800 p-4 lg:col-span-2">
+              <label className="flex items-start gap-3">
+                <input type="checkbox" checked={form.manualPayment.enabled} disabled={isSaving}
+                  onChange={(event) => setForm((current) => ({ ...current, manualPayment: { ...current.manualPayment, enabled: event.target.checked } }))}
+                  className="mt-0.5 h-5 w-5 accent-[var(--accent)]" />
+                <span>
+                  <span className="flex items-center gap-2 text-sm font-semibold text-zinc-100"><Smartphone className="h-4 w-4 text-emerald-200" /> Pay by Mobile Money (manual)</span>
+                  <span className="block text-xs text-zinc-500">Farms in Ghana send money to this number and you activate their plan from Payments.</span>
+                </span>
+              </label>
+              <div className="grid gap-3 sm:grid-cols-3">
+                {([['network', 'Network'], ['momoNumber', 'MoMo number'], ['accountName', 'Account name']] as const).map(([field, label]) => (
+                  <label key={field} className="block">
+                    <span className="block text-sm font-medium leading-5 text-fg">{label}</span>
+                    <input value={form.manualPayment[field]} disabled={isSaving}
+                      inputMode={field === 'momoNumber' ? 'tel' : undefined}
+                      onChange={(event) => setForm((current) => ({ ...current, manualPayment: { ...current.manualPayment, [field]: event.target.value } }))}
+                      className={cn(inputClass, 'mt-1')} />
+                    <FieldError message={errors[`manualPayment.${field}`]} />
+                  </label>
+                ))}
+              </div>
+              <label className="block">
+                <span className="block text-sm font-medium leading-5 text-fg">Instructions</span>
+                <textarea rows={2} value={form.manualPayment.instructions} disabled={isSaving} maxLength={500}
+                  onChange={(event) => setForm((current) => ({ ...current, manualPayment: { ...current.manualPayment, instructions: event.target.value } }))}
+                  className={controlClass(false, 'mt-1 w-full')} />
+                <FieldError message={errors['manualPayment.instructions']} />
+              </label>
+              {form.manualPayment.enabled && !form.manualPayment.momoNumber.trim() ? (
+                <p className="flex items-center gap-1.5 text-xs text-amber-200">
+                  <AlertTriangle className="h-3.5 w-3.5" /> Farms are not offered Mobile Money until you add the MoMo number.
+                </p>
+              ) : null}
+            </div>
+          </div>
+          {!form.paystackEnabled && !form.manualPayment.enabled ? (
+            <p className="flex items-center gap-1.5 px-5 pb-5 text-xs text-amber-200">
+              <AlertTriangle className="h-3.5 w-3.5" /> With both Paystack and Mobile Money off, farms cannot pay for a plan.
+            </p>
+          ) : null}
+        </section>
 
         <div className="grid gap-6 lg:grid-cols-2">
           <section className="rounded-lg border border-zinc-800 bg-zinc-900/40">
@@ -301,32 +390,14 @@ export default function PlanPricingEditor({ initialSettings }: { initialSettings
             <div className="flex items-center gap-3 border-b border-zinc-800 px-5 py-4">
               <CreditCard className="h-5 w-5 text-emerald-200" />
               <div>
-                <h2 className="text-lg font-semibold text-white">Checkout</h2>
-                <p className="text-xs text-zinc-500">How farms pay and which terms they can buy.</p>
+                <h2 className="text-lg font-semibold text-white">Terms offered</h2>
+                <p className="text-xs text-zinc-500">How many months farms can buy at once.</p>
               </div>
             </div>
             <div className="space-y-4 p-5">
-              <label className="flex items-start gap-3">
-                <input type="checkbox" checked={form.paystackEnabled} disabled={isSaving}
-                  onChange={(event) => setForm((current) => ({ ...current, paystackEnabled: event.target.checked }))}
-                  className="mt-0.5 h-5 w-5 accent-[var(--accent)]" />
-                <span>
-                  <span className="block text-sm font-semibold text-zinc-100">Online payment with Paystack</span>
-                  <span className="block text-xs text-zinc-500">Also needs the Paystack keys set on the server. When off, farms pay by Mobile Money.</span>
-                </span>
-              </label>
-              <label className="flex items-start gap-3">
-                <input type="checkbox" checked={form.paystackUsdEnabled} disabled={isSaving || !form.paystackEnabled}
-                  onChange={(event) => setForm((current) => ({ ...current, paystackUsdEnabled: event.target.checked }))}
-                  className="mt-0.5 h-5 w-5 accent-[var(--accent)]" />
-                <span>
-                  <span className="block text-sm font-semibold text-zinc-100">Paystack accepts US dollars</span>
-                  <span className="block text-xs text-zinc-500">Switch on only after Paystack has enabled USD on your account; it refuses dollar payments until then. When off, farms outside Ghana are asked to contact you to pay.</span>
-                </span>
-              </label>
               <fieldset>
-                <legend className="text-xs font-semibold text-zinc-300">Terms offered</legend>
-                <div className="mt-2 flex flex-wrap gap-2">
+                <legend className="sr-only">Terms offered</legend>
+                <div className="flex flex-wrap gap-2">
                   {TERM_MONTHS.map((months) => (
                     <label key={months} className={cn('flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm',
                       form.offeredTerms.includes(months) ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-100' : 'border-zinc-800 text-zinc-400')}>
@@ -562,106 +633,29 @@ export default function PlanPricingEditor({ initialSettings }: { initialSettings
           </section>
         </div>
 
-        <section className="rounded-lg border border-zinc-800 bg-zinc-900/40">
-          <div className="flex items-center gap-3 border-b border-zinc-800 px-5 py-4">
-            <Smartphone className="h-5 w-5 text-emerald-200" />
-            <div>
-              <h2 className="text-lg font-semibold text-white">Mobile Money payment details</h2>
-              <p className="text-xs text-zinc-500">Shown to farms that choose to pay by Mobile Money instead of Paystack.</p>
-            </div>
-          </div>
-          <div className="space-y-3 p-5">
-            <label className="flex items-center gap-3">
-              <input type="checkbox" checked={form.manualPayment.enabled} disabled={isSaving}
-                onChange={(event) => setForm((current) => ({ ...current, manualPayment: { ...current.manualPayment, enabled: event.target.checked } }))}
-                className="h-5 w-5 accent-[var(--accent)]" />
-              <span className="text-sm font-semibold text-zinc-100">Allow paying by Mobile Money</span>
-            </label>
-            <div className="grid gap-3 sm:grid-cols-3">
-              {([['network', 'Network'], ['momoNumber', 'MoMo number'], ['accountName', 'Account name']] as const).map(([field, label]) => (
-                <label key={field} className="block">
-                  <span className="block text-sm font-medium leading-5 text-fg">{label}</span>
-                  <input value={form.manualPayment[field]} disabled={isSaving}
-                    onChange={(event) => setForm((current) => ({ ...current, manualPayment: { ...current.manualPayment, [field]: event.target.value } }))}
-                    className={cn(inputClass, 'mt-1')} />
-                  <FieldError message={errors[`manualPayment.${field}`]} />
-                </label>
-              ))}
-            </div>
-            <label className="block">
-              <span className="block text-sm font-medium leading-5 text-fg">Instructions</span>
-              <textarea rows={3} value={form.manualPayment.instructions} disabled={isSaving} maxLength={500}
-                onChange={(event) => setForm((current) => ({ ...current, manualPayment: { ...current.manualPayment, instructions: event.target.value } }))}
-                className={controlClass(false, 'mt-1 w-full')} />
-              <FieldError message={errors['manualPayment.instructions']} />
-            </label>
-            {form.manualPayment.enabled && !form.manualPayment.momoNumber.trim() ? (
-              <p className="flex items-center gap-1.5 text-xs text-amber-200">
-                <AlertTriangle className="h-3.5 w-3.5" /> Farms are not offered Mobile Money until you add the MoMo number.
-              </p>
-            ) : null}
-            {!form.paystackEnabled && !form.manualPayment.enabled ? (
-              <p className="flex items-center gap-1.5 text-xs text-amber-200">
-                <AlertTriangle className="h-3.5 w-3.5" /> With both Paystack and Mobile Money off, farms cannot pay for a plan.
-              </p>
-            ) : null}
-          </div>
-        </section>
       </div>
 
-      {/* Save bar */}
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-800 bg-zinc-950/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3 sm:px-8 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0 space-y-1 text-xs">
-            {saveError ? <p className="font-semibold text-red-300">{saveError}</p> : null}
-            {hasErrors ? (
-              <p className="font-semibold text-red-300">Fix the highlighted fields to save.</p>
-            ) : removedFeatures.length > 0 ? (
-              <p className="flex items-start gap-1.5 text-amber-200">
-                <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
-                <span>Farms on these plans lose access when you save: {removedFeatures.join(', ')}.</span>
-              </p>
-            ) : isDirty ? (
-              <p className="text-zinc-400">Unsaved changes. Paystack checkouts already started keep their price.</p>
-            ) : (
-              <p className="flex items-center gap-1.5 text-zinc-500">
-                <Check className="h-3.5 w-3.5" /> All changes saved
-              </p>
-            )}
-          </div>
-          <div className="flex shrink-0 flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setForm(toForm(DEFAULT_BILLING_CONFIG))}
-              disabled={isSaving}
-              className="inline-flex h-11 md:h-10 items-center gap-2 rounded-md border border-zinc-700 px-3 text-sm font-semibold text-zinc-300 transition-colors hover:border-zinc-500 disabled:opacity-50"
-            >
-              <RotateCcw className="h-4 w-4" />
-              Load defaults
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setForm(savedForm)
-                setSaveError(null)
-              }}
-              disabled={isSaving || !isDirty}
-              className="h-11 md:h-10 rounded-md border border-zinc-700 px-3 text-sm font-semibold text-zinc-300 transition-colors hover:border-zinc-500 disabled:opacity-50"
-            >
-              Discard changes
-            </button>
-            <button
-              type="button"
-              onClick={save}
-              disabled={isSaving || !isDirty || hasErrors}
-              className="inline-flex h-11 md:h-10 items-center gap-2 rounded-md bg-accent px-4 text-sm font-semibold text-accent-fg transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Save className="h-4 w-4" />
-              {isSaving ? 'Saving…' : 'Save changes'}
-            </button>
-          </div>
-        </div>
-      </div>
+      <UnsavedChangesBar
+        isDirty={isDirty}
+        isSaving={isSaving}
+        error={saveError ?? (hasErrors ? 'Fix the highlighted fields to save.' : null)}
+        message={
+          removedFeatures.length > 0 ? (
+            <p className="flex items-start gap-1.5 text-amber-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>Farms on these plans lose access when you save: {removedFeatures.join(', ')}.</span>
+            </p>
+          ) : (
+            <p className="text-zinc-200">Unsaved changes. Paystack checkouts already started keep their price.</p>
+          )
+        }
+        saveDisabled={hasErrors}
+        onSave={save}
+        onDiscard={() => {
+          setForm(savedForm)
+          setSaveError(null)
+        }}
+      />
     </div>
   )
 }

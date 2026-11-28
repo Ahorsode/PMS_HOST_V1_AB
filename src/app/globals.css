@@ -138,6 +138,12 @@
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
+/* Admin console phone menu sliding in from the left. */
+@keyframes admin-drawer-in {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+
 @keyframes mutation-shimmer {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
