@@ -48,6 +48,7 @@ type FormState = {
   desktopLicensePrices: Record<`${DesktopLicenseDays}`, string>
   trial: { days: string; tier: PaidTier; graceDays: string }
   paystackEnabled: boolean
+  paystackUsdEnabled: boolean
   manualPayment: BillingConfig['manualPayment']
   offeredTerms: TermMonths[]
   offeredDesktopPacks: DesktopLicenseDays[]
@@ -93,6 +94,7 @@ function toForm(config: BillingConfig): FormState {
     },
     trial: { days: String(config.trial.days), tier: config.trial.tier, graceDays: String(config.trial.graceDays) },
     paystackEnabled: config.paystackEnabled,
+    paystackUsdEnabled: config.paystackUsdEnabled,
     manualPayment: { ...config.manualPayment },
     offeredTerms: [...config.offeredTerms],
     offeredDesktopPacks: [...config.offeredDesktopPacks],
@@ -132,6 +134,7 @@ function fromForm(form: FormState) {
     },
     trial: { days: toNumber(form.trial.days), tier: form.trial.tier, graceDays: toNumber(form.trial.graceDays) },
     paystackEnabled: form.paystackEnabled,
+    paystackUsdEnabled: form.paystackUsdEnabled,
     manualPayment: form.manualPayment,
     offeredTerms: form.offeredTerms,
     offeredDesktopPacks: form.offeredDesktopPacks,
@@ -310,6 +313,15 @@ export default function PlanPricingEditor({ initialSettings }: { initialSettings
                 <span>
                   <span className="block text-sm font-semibold text-zinc-100">Online payment with Paystack</span>
                   <span className="block text-xs text-zinc-500">Also needs the Paystack keys set on the server. When off, farms pay by Mobile Money.</span>
+                </span>
+              </label>
+              <label className="flex items-start gap-3">
+                <input type="checkbox" checked={form.paystackUsdEnabled} disabled={isSaving || !form.paystackEnabled}
+                  onChange={(event) => setForm((current) => ({ ...current, paystackUsdEnabled: event.target.checked }))}
+                  className="mt-0.5 h-5 w-5 accent-[var(--accent)]" />
+                <span>
+                  <span className="block text-sm font-semibold text-zinc-100">Paystack accepts US dollars</span>
+                  <span className="block text-xs text-zinc-500">Switch on only after Paystack has enabled USD on your account; it refuses dollar payments until then. When off, farms outside Ghana are asked to contact you to pay.</span>
                 </span>
               </label>
               <fieldset>
@@ -583,6 +595,11 @@ export default function PlanPricingEditor({ initialSettings }: { initialSettings
                 className={controlClass(false, 'mt-1 w-full')} />
               <FieldError message={errors['manualPayment.instructions']} />
             </label>
+            {form.manualPayment.enabled && !form.manualPayment.momoNumber.trim() ? (
+              <p className="flex items-center gap-1.5 text-xs text-amber-200">
+                <AlertTriangle className="h-3.5 w-3.5" /> Farms are not offered Mobile Money until you add the MoMo number.
+              </p>
+            ) : null}
             {!form.paystackEnabled && !form.manualPayment.enabled ? (
               <p className="flex items-center gap-1.5 text-xs text-amber-200">
                 <AlertTriangle className="h-3.5 w-3.5" /> With both Paystack and Mobile Money off, farms cannot pay for a plan.

@@ -178,8 +178,8 @@ describe('billing rules', () => {
   })
 
   it('loads a config saved before the new fields existed', () => {
-    const { trial, paystackEnabled, manualPayment, offeredTerms, offeredDesktopPacks, ...older } = DEFAULT_BILLING_CONFIG
-    void [trial, paystackEnabled, manualPayment, offeredTerms, offeredDesktopPacks]
+    const { trial, paystackEnabled, paystackUsdEnabled, manualPayment, offeredTerms, offeredDesktopPacks, ...older } = DEFAULT_BILLING_CONFIG
+    void [trial, paystackEnabled, paystackUsdEnabled, manualPayment, offeredTerms, offeredDesktopPacks]
     expect(parseBillingConfig(older)).toEqual(DEFAULT_BILLING_CONFIG)
   })
 

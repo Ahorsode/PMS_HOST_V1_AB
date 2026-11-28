@@ -20,6 +20,13 @@ type PaystackResponse<T> = {
 
 export class PaystackError extends Error {}
 
+/** Shown when online checkout cannot take the farm's currency. */
+export function unavailableCurrencyMessage(currency: string) {
+  return currency === 'USD'
+    ? 'Online payment in US dollars is not available yet. Please contact us to pay for your plan.'
+    : `Online payment in ${currency} is not available yet. Please contact us to pay for your plan.`
+}
+
 /**
  * A message the customer can act on for a failed checkout. Paystack rejects
  * a currency the merchant account has not enabled (e.g. USD on a GHS-only
@@ -27,9 +34,7 @@ export class PaystackError extends Error {}
  */
 export function checkoutErrorMessage(error: unknown, currency: string) {
   if (error instanceof PaystackError && /currency not supported/i.test(error.message)) {
-    return currency === 'USD'
-      ? 'Online payment in US dollars is not available yet. Please contact us to pay for your plan.'
-      : `Online payment in ${currency} is not available yet. Please contact us to pay for your plan.`
+    return unavailableCurrencyMessage(currency)
   }
   return 'Could not start the payment. Please try again.'
 }

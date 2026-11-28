@@ -5,16 +5,19 @@ import { getAuthContext } from '@/lib/auth/auth-utils'
 import { revalidatePath } from 'next/cache'
 import {
   calculateUpgradeTotal,
+  isManualPaymentReady,
   isPaidTier,
   isOfferedTerm,
   isPlanType,
   planName,
   PLAN_TYPE_LABELS,
+  paystackAcceptsCurrency,
   toMinorUnits,
 } from '@/lib/billing/pricing'
 import { getFarmMoney } from '@/lib/farm/farm-currency'
 import {
   checkoutErrorMessage,
+  unavailableCurrencyMessage,
   createPaystackReference,
   initializePaystackTransaction,
   isPaystackConfigured,
@@ -80,7 +83,7 @@ export async function requestSubscriptionUpgrade(planType: PlanType, tier: Subsc
   const priced = await priceCheckout(activeFarmId, planType, tier, months, promoCode)
   if (!priced.ok) return { success: false, error: priced.error }
   const { config, pricing, promo, farmDiscountPercent, currency } = priced
-  if (!config.manualPayment.enabled) {
+  if (!isManualPaymentReady(config)) {
     return { success: false, error: 'Mobile Money payment is not available right now. Please pay online.' }
   }
   // Mobile Money is paid in cedis, so it is only offered to farms in Ghana.
@@ -167,7 +170,11 @@ export async function startPaystackCheckout(planType: PlanType, tier: Subscripti
 
   const priced = await priceCheckout(activeFarmId, planType, tier, months, promoCode)
   if (!priced.ok) return { success: false, error: priced.error }
-  const { pricing, promo, farmDiscountPercent, currency } = priced
+  const { config, pricing, promo, farmDiscountPercent, currency } = priced
+  // Paystack refuses dollars on a cedi-only account; say so before starting a checkout that cannot finish.
+  if (!paystackAcceptsCurrency(config, currency)) {
+    return { success: false, error: unavailableCurrencyMessage(currency) }
+  }
   const normalizedMonths = months
   const amountPesewas = toMinorUnits(pricing.total)
   const reference = createPaystackReference()
@@ -186,7 +193,8 @@ export async function startPaystackCheckout(planType: PlanType, tier: Subscripti
     const email = user?.email || `farm-${activeFarmId}@billing.poultryledger.com`
     const appUrl = (process.env.NEXTAUTH_URL || '').replace(/\/$/, '')
 
-    await prisma.subscriptionEvent.create({
+    const initiated = await prisma.subscriptionEvent.create({
+      select: { id: true },
       data: {
         farmId: activeFarmId,
         userId,
@@ -221,6 +229,11 @@ export async function startPaystackCheckout(planType: PlanType, tier: Subscripti
         planType,
         months: normalizedMonths,
       },
+    }).catch(async (error: unknown) => {
+      // Paystack never opened this checkout, so nobody can pay against the
+      // reference; drop the record so admins don't see it as an unpaid checkout.
+      await prisma.subscriptionEvent.delete({ where: { id: initiated.id } }).catch(() => {})
+      throw error
     })
 
     return {
