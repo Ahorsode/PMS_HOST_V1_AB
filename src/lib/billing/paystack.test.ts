@@ -6,7 +6,14 @@ vi.mock('@/lib/db', () => ({ default: {} }))
 import { checkoutErrorMessage, isValidPaystackSignature, PaystackError } from './paystack'
 import { checkTransactionMatches, type PaystackCheckoutRecord } from './paystack-fulfillment'
 import { computePaidPeriodEnd } from './apply-paid-upgrade'
-import { calculateUpgradeTotal, DEFAULT_BILLING_CONFIG, normalizeTermMonths, toPesewas } from './pricing'
+import {
+  calculateUpgradeTotal,
+  DEFAULT_BILLING_CONFIG,
+  isManualPaymentReady,
+  normalizeTermMonths,
+  paystackAcceptsCurrency,
+  toPesewas,
+} from './pricing'
 
 const SECRET = 'sk_test_example'
 
@@ -45,6 +52,28 @@ describe('checkoutErrorMessage', () => {
   it('keeps the generic message for other failures', () => {
     expect(checkoutErrorMessage(new PaystackError('Invalid key'), 'USD')).toBe('Could not start the payment. Please try again.')
     expect(checkoutErrorMessage(new Error('network'), 'GHS')).toBe('Could not start the payment. Please try again.')
+  })
+})
+
+describe('payment method readiness', () => {
+  const momo = DEFAULT_BILLING_CONFIG.manualPayment
+
+  it('offers Mobile Money only when it is on and has a number to send to', () => {
+    expect(isManualPaymentReady({ manualPayment: { ...momo, enabled: true, momoNumber: '' } })).toBe(false)
+    expect(isManualPaymentReady({ manualPayment: { ...momo, enabled: true, momoNumber: '   ' } })).toBe(false)
+    expect(isManualPaymentReady({ manualPayment: { ...momo, enabled: false, momoNumber: '0240000000' } })).toBe(false)
+    expect(isManualPaymentReady({ manualPayment: { ...momo, enabled: true, momoNumber: '0240000000' } })).toBe(true)
+  })
+
+  it('takes cedis whenever Paystack is on, and dollars only once USD is switched on', () => {
+    expect(paystackAcceptsCurrency({ paystackEnabled: true, paystackUsdEnabled: false }, 'GHS')).toBe(true)
+    expect(paystackAcceptsCurrency({ paystackEnabled: true, paystackUsdEnabled: false }, 'USD')).toBe(false)
+    expect(paystackAcceptsCurrency({ paystackEnabled: true, paystackUsdEnabled: true }, 'USD')).toBe(true)
+    expect(paystackAcceptsCurrency({ paystackEnabled: false, paystackUsdEnabled: true }, 'USD')).toBe(false)
+  })
+
+  it('keeps dollar checkout off until an admin switches it on', () => {
+    expect(DEFAULT_BILLING_CONFIG.paystackUsdEnabled).toBe(false)
   })
 })
 

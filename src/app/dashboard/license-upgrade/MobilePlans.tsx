@@ -59,6 +59,7 @@ export function MobilePlans({
   format,
   paystackAvailable,
   manualPaymentEnabled,
+  unavailableMessage,
   busy,
   onPaystack,
   onManual,
@@ -91,6 +92,8 @@ export function MobilePlans({
   format: (value: number) => string;
   paystackAvailable: boolean;
   manualPaymentEnabled: boolean;
+  /** Shown in place of the pay button when no payment method is available. */
+  unavailableMessage: string;
   busy: boolean;
   onPaystack: () => void;
   onManual: () => void;
@@ -357,7 +360,7 @@ export function MobilePlans({
               Pay
             </button>
             <p id="ql-pay-paused" className="mt-2 text-center font-ql-mono text-[11px] uppercase tracking-[0.08em] text-ql-amber">
-              Payments are paused. Contact us to subscribe.
+              {unavailableMessage}
             </p>
           </>
         )}

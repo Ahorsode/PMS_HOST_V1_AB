@@ -54,6 +54,12 @@ export type BillingConfig = {
   trial: { days: number; tier: PaidTier; graceDays: number }
   /** Online checkout; also needs the Paystack keys in the environment. */
   paystackEnabled: boolean
+  /**
+   * Whether the Paystack account accepts US dollars. Paystack refuses USD on
+   * a cedi-only account, so farms outside Ghana are only offered online
+   * checkout once an admin has had USD enabled and switches this on.
+   */
+  paystackUsdEnabled: boolean
   /** Shown when a farm chooses to pay by Mobile Money instead of Paystack. */
   manualPayment: { enabled: boolean; network: string; momoNumber: string; accountName: string; instructions: string }
   /** Terms farms can buy at checkout (subset of TERM_MONTHS). */
@@ -80,6 +86,7 @@ export const DEFAULT_BILLING_CONFIG: BillingConfig = {
   desktopLicensePrices: { '30': 120, '90': 300, '180': 560, '365': 1000 },
   trial: { days: 30, tier: 'PREMIUM', graceDays: 3 },
   paystackEnabled: true,
+  paystackUsdEnabled: false,
   manualPayment: {
     enabled: true,
     network: 'MTN Mobile Money',
@@ -137,6 +144,7 @@ export const billingConfigSchema = z.object({
     })
     .default({ days: 30, tier: 'PREMIUM', graceDays: 3 }),
   paystackEnabled: z.boolean().default(true),
+  paystackUsdEnabled: z.boolean().default(false),
   manualPayment: z
     .object({
       enabled: z.boolean(),
@@ -171,6 +179,20 @@ export function parseBillingConfig(value: unknown): BillingConfig | null {
 }
 
 export const DAYS_PER_BILLING_MONTH = 30
+
+/**
+ * Whether farms can be offered Mobile Money: it must be switched on and have
+ * a number to send to. Without the number a farm would be asked to pay with
+ * nowhere to send the money.
+ */
+export function isManualPaymentReady(config: Pick<BillingConfig, 'manualPayment'>) {
+  return config.manualPayment.enabled && config.manualPayment.momoNumber.trim().length > 0
+}
+
+/** Whether online checkout can take this currency, before checking the Paystack keys. */
+export function paystackAcceptsCurrency(config: Pick<BillingConfig, 'paystackEnabled' | 'paystackUsdEnabled'>, currency: BillingCurrency) {
+  return config.paystackEnabled && (currency === 'GHS' || config.paystackUsdEnabled)
+}
 
 export function isPaidTier(tier: unknown): tier is PaidTier {
   return tier === 'STANDARD' || tier === 'PREMIUM'

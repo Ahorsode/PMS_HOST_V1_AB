@@ -4,7 +4,7 @@ import prisma from '@/lib/db'
 import { getBillingConfig } from '@/lib/billing/billing-config'
 import { isPaystackConfigured } from '@/lib/billing/paystack'
 import { getAppSettings } from '@/lib/settings/app-settings'
-import { PLAN_FEATURE_DETAILS } from '@/lib/billing/pricing'
+import { isManualPaymentReady, PLAN_FEATURE_DETAILS } from '@/lib/billing/pricing'
 
 export type CheckState = 'ok' | 'warning' | 'problem' | 'info'
 
@@ -60,10 +60,16 @@ export async function getSystemStatus(): Promise<StatusCheck[]> {
   add('Payments', 'Paystack keys', paystackKeys ? 'ok' : 'warning', paystackKeys ? 'Set on the server.' : 'Not set, so online checkout cannot run.')
   add('Payments', 'Online checkout', billing.paystackEnabled && paystackKeys ? 'ok' : 'info',
     billing.paystackEnabled ? (paystackKeys ? 'On.' : 'Switched on in Plans & Pricing, but waiting for the keys.') : 'Switched off in Plans & Pricing.')
-  add('Payments', 'Mobile Money payments', billing.manualPayment.enabled ? (billing.manualPayment.momoNumber ? 'ok' : 'warning') : 'info',
-    billing.manualPayment.enabled ? (billing.manualPayment.momoNumber ? `On, to ${billing.manualPayment.momoNumber}.` : 'On, but no MoMo number is set in Plans & Pricing.') : 'Switched off.')
-  if (!billing.paystackEnabled && !billing.manualPayment.enabled) {
-    add('Payments', 'Can farms pay?', 'problem', 'Both Paystack and Mobile Money are off, so no farm can pay for a plan.')
+  if (billing.paystackEnabled) {
+    add('Payments', 'US dollar checkout', billing.paystackUsdEnabled ? 'ok' : 'warning',
+      billing.paystackUsdEnabled ? 'On: farms outside Ghana can pay by card.' : 'Off, so farms outside Ghana cannot pay online. Switch it on in Plans & Pricing once Paystack enables USD.')
+  }
+  const momoReady = isManualPaymentReady(billing)
+  add('Payments', 'Mobile Money payments', billing.manualPayment.enabled ? (momoReady ? 'ok' : 'warning') : 'info',
+    billing.manualPayment.enabled ? (momoReady ? `On, to ${billing.manualPayment.momoNumber}.` : 'Hidden from farms until a MoMo number is set in Plans & Pricing.') : 'Switched off.')
+  const onlineReady = billing.paystackEnabled && paystackKeys
+  if (!onlineReady && !momoReady) {
+    add('Payments', 'Can farms pay?', 'problem', 'Neither Paystack nor Mobile Money is ready, so no farm can pay for a plan.')
   }
   add('Payments', 'Desktop license tokens', isSet(process.env.HATCHLOG_LICENSE_TOKEN_SECRET) ? 'ok' : 'problem',
     isSet(process.env.HATCHLOG_LICENSE_TOKEN_SECRET) ? 'Signing secret set.' : 'HATCHLOG_LICENSE_TOKEN_SECRET is missing, so desktop payments cannot be recorded.')

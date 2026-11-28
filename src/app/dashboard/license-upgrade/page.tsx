@@ -5,6 +5,7 @@ import { getBillingConfig } from '@/lib/billing/billing-config'
 import { isPaystackConfigured } from '@/lib/billing/paystack'
 import { getFarmDiscountPercent } from '@/lib/billing/checkout-discounts'
 import { getFarmMoney } from '@/lib/farm/farm-currency'
+import { paystackAcceptsCurrency } from '@/lib/billing/pricing'
 import LicenseUpgradeClient from './LicenseUpgradeClient'
 
 export default async function LicenseUpgradePage({
@@ -38,7 +39,7 @@ export default async function LicenseUpgradePage({
       }}
       devices={deviceData.licenses}
       billing={billing}
-      paystackAvailable={isPaystackConfigured() && billing.paystackEnabled}
+      paystackAvailable={isPaystackConfigured() && paystackAcceptsCurrency(billing, billingCurrency)}
       billingCurrency={billingCurrency}
       farmDiscountPercent={farmDiscountPercent}
     />

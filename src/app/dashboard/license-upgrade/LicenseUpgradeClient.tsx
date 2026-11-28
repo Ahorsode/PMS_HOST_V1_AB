@@ -18,6 +18,7 @@ import {
   formatPlanPrice,
   planMonthlyPrice,
   termDiscount,
+  isManualPaymentReady,
   type BillingConfig,
   type PaidTier,
 } from "@/lib/billing/pricing";
@@ -182,15 +183,20 @@ export default function LicenseUpgradeClient({
   devices: DesktopLicenseRow[];
   /** Admin-set plan names, prices, features and discounts. */
   billing: BillingConfig;
-  /** Paystack keys are configured and an admin has online checkout switched on. */
+  /** Paystack keys are configured, online checkout is on, and it takes the farm's currency. */
   paystackAvailable: boolean;
   /** Admin-set custom discount for this farm (0 when none). */
   farmDiscountPercent: number;
   /** Plans are paid in cedis in Ghana and in US dollars everywhere else. */
   billingCurrency: BillingCurrency;
 }) {
-  // Mobile Money is a cedi payment, so it is only offered to farms in Ghana.
-  const manualPaymentEnabled = billing.manualPayment.enabled && billingCurrency === "GHS";
+  // Mobile Money is a cedi payment, so it is only offered to farms in Ghana,
+  // and only once an admin has set the number to send to.
+  const manualPaymentEnabled = isManualPaymentReady(billing) && billingCurrency === "GHS";
+  const paymentUnavailableMessage =
+    billingCurrency === "USD"
+      ? "Online payment in US dollars is not available yet. Please contact us to subscribe."
+      : "Payments are paused right now. Please contact us to subscribe.";
   const router = useRouter();
   const [selectedType, setSelectedType] = useState<PlanTypeValue>(initialType);
   const [selectedMonths, setSelectedMonths] = useState<number>(billing.offeredTerms[0] ?? 1);
@@ -388,6 +394,7 @@ export default function LicenseUpgradeClient({
         format={(value) => formatCurrency(value, billingCurrency)}
         paystackAvailable={paystackAvailable}
         manualPaymentEnabled={manualPaymentEnabled}
+        unavailableMessage={paymentUnavailableMessage}
         busy={isUpgrading}
         onPaystack={() => handlePaystackCheckout(phoneTier)}
         onManual={() => handleUpgrade(phoneTier)}
@@ -712,7 +719,7 @@ export default function LicenseUpgradeClient({
                       </Button>
                     ) : (
                       <p className="rounded-lg border border-fg/10 bg-fg/5 p-3 text-center text-sm text-fg/70">
-                        Payments are paused right now. Please contact us to subscribe.
+                        {paymentUnavailableMessage}
                       </p>
                     )}
                     <p className="text-center text-xs leading-5 text-fg/60">
