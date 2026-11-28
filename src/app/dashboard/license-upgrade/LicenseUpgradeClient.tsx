@@ -195,8 +195,11 @@ export default function LicenseUpgradeClient({
   priceCurrency: BillingCurrency;
 }) {
   const abroadPayingCedis = billingCurrency === "USD" && priceCurrency === "GHS";
+  // Farms abroad paying in cedis also see the plan's dollar price, with the same discounts, so they
+  // know roughly what their card is charged. Approximate: their bank sets the final rate.
+  const approxUsd = (amount: number) => `≈ ${formatPlanPrice(amount, "USD")}`;
   const cardNote = abroadPayingCedis
-    ? "Pay by card. You're charged in Ghana cedis and your bank converts it at its own rate."
+    ? "Pay by card. You're charged in Ghana cedis; dollar amounts are approximate and your bank sets the final rate."
     : billingCurrency === "GHS"
       ? "Mobile Money (MTN, Telecel, AirtelTigo), card or bank transfer."
       : "Pay by card in US dollars.";
@@ -340,10 +343,14 @@ export default function LicenseUpgradeClient({
     const config = billing.plans[selectedType][tier];
     const monthly = planMonthlyPrice(config, priceCurrency);
     const pricing = getTermPricing(selectedMonths, monthly, termDiscount(billing, selectedMonths), extraDiscounts);
+    const usdMonthly = planMonthlyPrice(config, "USD");
+    const usdTotal = getTermPricing(selectedMonths, usdMonthly, termDiscount(billing, selectedMonths), extraDiscounts).total;
     return {
       tier,
       name: config.name,
       monthlyLabel: formatPlanPrice(monthly, priceCurrency),
+      approxMonthlyLabel: abroadPayingCedis ? approxUsd(usdMonthly) : undefined,
+      approxTotalLabel: abroadPayingCedis ? approxUsd(usdTotal) : undefined,
       staffLabel: staffLimitLabel(selectedType, config.staffLimit),
       isCurrent: onCurrentPaidPlan && planType === selectedType && access.tier === tier,
       allFeatures: PLAN_FEATURE_KEYS.every((key) => config.features.includes(key)),
@@ -652,9 +659,16 @@ export default function LicenseUpgradeClient({
                     </div>
                   </div>
 
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-4xl font-medium text-fg">{formatPlanPrice(monthly, priceCurrency)}</span>
-                    <span className="text-sm font-medium text-fg/60">/ month</span>
+                  <div>
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-4xl font-medium text-fg">{formatPlanPrice(monthly, priceCurrency)}</span>
+                      <span className="text-sm font-medium text-fg/60">/ month</span>
+                    </div>
+                    {abroadPayingCedis ? (
+                      <p className="mt-1 text-sm font-medium text-fg/60">
+                        {approxUsd(planMonthlyPrice(planConfig, "USD"))} / month
+                      </p>
+                    ) : null}
                   </div>
 
                   <ul className="flex-1 space-y-2">
@@ -688,6 +702,13 @@ export default function LicenseUpgradeClient({
                     <p className="mt-2 text-xl font-medium text-fg">
                       {selectedMonths} {selectedMonths === 1 ? "Month" : "Months"} - {formatCurrency(pricing.total, priceCurrency)}
                     </p>
+                    {abroadPayingCedis ? (
+                      <p className="mt-0.5 text-sm font-medium text-fg/60">
+                        {approxUsd(
+                          getTermPricing(selectedMonths, planMonthlyPrice(planConfig, "USD"), termDiscount(billing, selectedMonths), extraDiscounts).total,
+                        )}
+                      </p>
+                    ) : null}
                     {pricing.savings > 0 ? (
                       <p className="mt-1 text-sm font-medium text-fg">
                         {[

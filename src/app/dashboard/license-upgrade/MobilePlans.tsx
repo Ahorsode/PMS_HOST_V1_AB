@@ -16,6 +16,9 @@ export type PhonePlanCard = {
   tier: Tier;
   name: string;
   monthlyLabel: string;
+  /** "≈ $35" beside cedi prices for a farm abroad paying in cedis. */
+  approxMonthlyLabel?: string;
+  approxTotalLabel?: string;
   staffLabel: string;
   isCurrent: boolean;
   allFeatures: boolean;
@@ -251,6 +254,7 @@ export function MobilePlans({
                 <span className="whitespace-nowrap">{p.monthlyLabel}</span>
                 <span className="font-ql-sans text-[12px] font-normal text-ql-muted">/month</span>
               </span>
+              {p.approxMonthlyLabel ? <span className="text-[12px] text-ql-muted">{p.approxMonthlyLabel}/month</span> : null}
               <span className="mt-1 text-[12px] text-ql-muted">{p.staffLabel}</span>
             </button>
           );
@@ -341,7 +345,10 @@ export function MobilePlans({
             {plan.name} · {termLabel}
             {plan.savings > 0 ? ` · save ${format(plan.savings)}` : ""}
           </span>
-          <span className="shrink-0 font-ql-display text-[20px] font-semibold text-ql-text">{format(plan.total)}</span>
+          <span className="flex shrink-0 flex-col items-end">
+            <span className="font-ql-display text-[20px] font-semibold text-ql-text">{format(plan.total)}</span>
+            {plan.approxTotalLabel ? <span className="text-[12px] text-ql-muted">{plan.approxTotalLabel}</span> : null}
+          </span>
         </div>
         {action ? (
           <>
