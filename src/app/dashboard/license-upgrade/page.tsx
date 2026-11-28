@@ -5,7 +5,7 @@ import { getBillingConfig } from '@/lib/billing/billing-config'
 import { isPaystackConfigured } from '@/lib/billing/paystack'
 import { getFarmDiscountPercent } from '@/lib/billing/checkout-discounts'
 import { getFarmMoney } from '@/lib/farm/farm-currency'
-import { paystackAcceptsCurrency } from '@/lib/billing/pricing'
+import { paystackCheckoutCurrency } from '@/lib/billing/pricing'
 import LicenseUpgradeClient from './LicenseUpgradeClient'
 
 export default async function LicenseUpgradePage({
@@ -25,6 +25,8 @@ export default async function LicenseUpgradePage({
   ])
 
   const initialType = type === 'SOLO' || type === 'TEAM' ? type : access.planType
+  // Farms abroad see cedi prices while dollar checkout is off, since that is what their card is charged.
+  const checkoutCurrency = isPaystackConfigured() ? paystackCheckoutCurrency(billing, billingCurrency) : null
 
   return (
     <LicenseUpgradeClient
@@ -39,8 +41,9 @@ export default async function LicenseUpgradePage({
       }}
       devices={deviceData.licenses}
       billing={billing}
-      paystackAvailable={isPaystackConfigured() && paystackAcceptsCurrency(billing, billingCurrency)}
+      paystackAvailable={checkoutCurrency !== null}
       billingCurrency={billingCurrency}
+      priceCurrency={checkoutCurrency ?? billingCurrency}
       farmDiscountPercent={farmDiscountPercent}
     />
   )

@@ -61,8 +61,10 @@ export async function getSystemStatus(): Promise<StatusCheck[]> {
   add('Payments', 'Online checkout', billing.paystackEnabled && paystackKeys ? 'ok' : 'info',
     billing.paystackEnabled ? (paystackKeys ? 'On.' : 'Switched on in Plans & Pricing, but waiting for the keys.') : 'Switched off in Plans & Pricing.')
   if (billing.paystackEnabled) {
-    add('Payments', 'US dollar checkout', billing.paystackUsdEnabled ? 'ok' : 'warning',
-      billing.paystackUsdEnabled ? 'On: farms outside Ghana can pay by card.' : 'Off, so farms outside Ghana cannot pay online. Switch it on in Plans & Pricing once Paystack enables USD.')
+    add('Payments', 'US dollar checkout', billing.paystackUsdEnabled ? 'ok' : 'info',
+      billing.paystackUsdEnabled
+        ? 'On: farms outside Ghana pay by card in US dollars.'
+        : 'Off: farms outside Ghana pay the cedi price by card. Switch it on in Plans & Pricing once Paystack enables USD.')
   }
   const momoReady = isManualPaymentReady(billing)
   add('Payments', 'Mobile Money payments', billing.manualPayment.enabled ? (momoReady ? 'ok' : 'warning') : 'info',

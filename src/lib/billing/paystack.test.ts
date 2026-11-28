@@ -11,7 +11,7 @@ import {
   DEFAULT_BILLING_CONFIG,
   isManualPaymentReady,
   normalizeTermMonths,
-  paystackAcceptsCurrency,
+  paystackCheckoutCurrency,
   toPesewas,
 } from './pricing'
 
@@ -65,11 +65,16 @@ describe('payment method readiness', () => {
     expect(isManualPaymentReady({ manualPayment: { ...momo, enabled: true, momoNumber: '0240000000' } })).toBe(true)
   })
 
-  it('takes cedis whenever Paystack is on, and dollars only once USD is switched on', () => {
-    expect(paystackAcceptsCurrency({ paystackEnabled: true, paystackUsdEnabled: false }, 'GHS')).toBe(true)
-    expect(paystackAcceptsCurrency({ paystackEnabled: true, paystackUsdEnabled: false }, 'USD')).toBe(false)
-    expect(paystackAcceptsCurrency({ paystackEnabled: true, paystackUsdEnabled: true }, 'USD')).toBe(true)
-    expect(paystackAcceptsCurrency({ paystackEnabled: false, paystackUsdEnabled: true }, 'USD')).toBe(false)
+  it('charges farms abroad the cedi price until dollar checkout is switched on', () => {
+    expect(paystackCheckoutCurrency({ paystackEnabled: true, paystackUsdEnabled: false }, 'GHS')).toBe('GHS')
+    expect(paystackCheckoutCurrency({ paystackEnabled: true, paystackUsdEnabled: false }, 'USD')).toBe('GHS')
+    expect(paystackCheckoutCurrency({ paystackEnabled: true, paystackUsdEnabled: true }, 'USD')).toBe('USD')
+    expect(paystackCheckoutCurrency({ paystackEnabled: true, paystackUsdEnabled: true }, 'GHS')).toBe('GHS')
+  })
+
+  it('offers no online checkout while Paystack is off', () => {
+    expect(paystackCheckoutCurrency({ paystackEnabled: false, paystackUsdEnabled: true }, 'USD')).toBeNull()
+    expect(paystackCheckoutCurrency({ paystackEnabled: false, paystackUsdEnabled: false }, 'GHS')).toBeNull()
   })
 
   it('keeps dollar checkout off until an admin switches it on', () => {

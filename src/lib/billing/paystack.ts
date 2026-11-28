@@ -76,6 +76,8 @@ export async function initializePaystackTransaction(input: {
   /** Amount in the currency's subunit: pesewas for GHS, cents for USD. */
   amountPesewas: number
   currency: 'GHS' | 'USD'
+  /** Card only, e.g. a farm outside Ghana paying in cedis, who cannot use Ghana Mobile Money or bank transfer. */
+  cardOnly?: boolean
   reference: string
   callbackUrl: string
   metadata: Record<string, unknown>
@@ -91,7 +93,7 @@ export async function initializePaystackTransaction(input: {
         reference: input.reference,
         callback_url: input.callbackUrl,
         // Mobile Money and bank transfer are cedi-only; dollar checkouts are by card.
-        channels: input.currency === 'GHS' ? ['mobile_money', 'card', 'bank_transfer'] : ['card'],
+        channels: input.currency === 'GHS' && !input.cardOnly ? ['mobile_money', 'card', 'bank_transfer'] : ['card'],
         metadata: input.metadata,
       }),
     },

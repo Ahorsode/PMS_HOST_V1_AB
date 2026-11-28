@@ -300,7 +300,7 @@ export default function PlanPricingEditor({ initialSettings }: { initialSettings
                   <span className="block text-sm font-semibold text-zinc-100">Accept US dollars (farms outside Ghana)</span>
                   <span className="block text-xs text-zinc-500">
                     {form.paystackEnabled
-                      ? 'Switch on once Paystack has enabled USD on your account. When off, farms outside Ghana are asked to contact you to pay.'
+                      ? 'Switch on once Paystack has enabled USD on your account. While off, farms outside Ghana pay the cedi price by card and their bank converts it.'
                       : 'Switch on online payment first.'}
                   </span>
                 </span>

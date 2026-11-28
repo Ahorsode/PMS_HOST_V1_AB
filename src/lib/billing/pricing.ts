@@ -189,9 +189,19 @@ export function isManualPaymentReady(config: Pick<BillingConfig, 'manualPayment'
   return config.manualPayment.enabled && config.manualPayment.momoNumber.trim().length > 0
 }
 
-/** Whether online checkout can take this currency, before checking the Paystack keys. */
-export function paystackAcceptsCurrency(config: Pick<BillingConfig, 'paystackEnabled' | 'paystackUsdEnabled'>, currency: BillingCurrency) {
-  return config.paystackEnabled && (currency === 'GHS' || config.paystackUsdEnabled)
+/**
+ * The currency online checkout charges a farm in, before checking the Paystack
+ * keys; null when online checkout is off. Farms outside Ghana pay in dollars
+ * once USD is switched on. Until then they pay the plan's cedi price by card,
+ * and their bank converts it.
+ */
+export function paystackCheckoutCurrency(
+  config: Pick<BillingConfig, 'paystackEnabled' | 'paystackUsdEnabled'>,
+  farmCurrency: BillingCurrency,
+): BillingCurrency | null {
+  if (!config.paystackEnabled) return null
+  if (farmCurrency === 'USD' && !config.paystackUsdEnabled) return 'GHS'
+  return farmCurrency
 }
 
 export function isPaidTier(tier: unknown): tier is PaidTier {

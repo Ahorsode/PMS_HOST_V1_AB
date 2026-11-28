@@ -11,9 +11,11 @@ import {
   isPlanType,
   planName,
   PLAN_TYPE_LABELS,
-  paystackAcceptsCurrency,
+  paystackCheckoutCurrency,
   toMinorUnits,
+  type BillingConfig,
 } from '@/lib/billing/pricing'
+import type { BillingCurrency } from '@/lib/farm/countries'
 import { getFarmMoney } from '@/lib/farm/farm-currency'
 import {
   checkoutErrorMessage,
@@ -35,8 +37,20 @@ import { PlanType, SubscriptionTier } from '@prisma/client'
  * discount, then a promo code if one was entered. Farms in Ghana pay in cedis;
  * everyone else pays in US dollars.
  */
-async function priceCheckout(farmId: string, planType: PlanType, tier: 'STANDARD' | 'PREMIUM', months: number, promoCode?: string) {
-  const [config, { billingCurrency: currency }] = await Promise.all([getBillingConfig(), getFarmMoney(farmId)])
+async function priceCheckout(
+  farmId: string,
+  planType: PlanType,
+  tier: 'STANDARD' | 'PREMIUM',
+  months: number,
+  promoCode?: string,
+  /** Price in this currency instead of the farm's own, e.g. cedis for a farm abroad paying by card. */
+  chargeIn?: (config: BillingConfig, farmCurrency: BillingCurrency) => BillingCurrency | null,
+) {
+  const [config, { billingCurrency: farmCurrency }] = await Promise.all([getBillingConfig(), getFarmMoney(farmId)])
+  const currency = chargeIn ? chargeIn(config, farmCurrency) : farmCurrency
+  if (!currency) {
+    return { ok: false as const, error: unavailableCurrencyMessage(farmCurrency) }
+  }
   if (!isOfferedTerm(config, months)) {
     return { ok: false as const, error: 'That payment term is not offered. Choose another term.' }
   }
@@ -50,7 +64,7 @@ async function priceCheckout(farmId: string, planType: PlanType, tier: 'STANDARD
 
   const farmDiscountPercent = await getFarmDiscountPercent(farmId)
   const pricing = calculateUpgradeTotal(config, planType, tier, months, [farmDiscountPercent, promo?.percentOff ?? 0], currency)
-  return { ok: true as const, config, pricing, promo, farmDiscountPercent, currency }
+  return { ok: true as const, config, pricing, promo, farmDiscountPercent, currency, farmCurrency }
 }
 
 /** Checks a promo code for the upgrade page before checkout; the checkout re-checks it. */
@@ -170,13 +184,11 @@ export async function startPaystackCheckout(planType: PlanType, tier: Subscripti
   const limitResult = await checkRateLimit({ policy: 'billing.checkout', scope: 'paystack', farmId: activeFarmId, userId })
   if (!limitResult.ok) return rateLimitActionError(limitResult)
 
-  const priced = await priceCheckout(activeFarmId, planType, tier, months, promoCode)
+  // Farms abroad pay in dollars once USD is on; until then the cedi price, by card.
+  const priced = await priceCheckout(activeFarmId, planType, tier, months, promoCode, paystackCheckoutCurrency)
   if (!priced.ok) return { success: false, error: priced.error }
-  const { config, pricing, promo, farmDiscountPercent, currency } = priced
-  // Paystack refuses dollars on a cedi-only account; say so before starting a checkout that cannot finish.
-  if (!paystackAcceptsCurrency(config, currency)) {
-    return { success: false, error: unavailableCurrencyMessage(currency) }
-  }
+  const { pricing, promo, farmDiscountPercent, currency, farmCurrency } = priced
+  const cardOnly = currency !== farmCurrency
   const normalizedMonths = months
   const amountPesewas = toMinorUnits(pricing.total)
   const reference = createPaystackReference()
@@ -222,6 +234,7 @@ export async function startPaystackCheckout(planType: PlanType, tier: Subscripti
       email,
       amountPesewas,
       currency,
+      cardOnly,
       reference,
       callbackUrl: `${appUrl}/api/payments/paystack/callback`,
       metadata: {

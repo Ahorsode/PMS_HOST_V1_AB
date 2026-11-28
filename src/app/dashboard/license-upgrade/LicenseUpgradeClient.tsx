@@ -175,6 +175,7 @@ export default function LicenseUpgradeClient({
   paystackAvailable,
   farmDiscountPercent,
   billingCurrency,
+  priceCurrency,
 }: {
   /** The farm's current plan type. */
   planType: PlanTypeValue;
@@ -190,13 +191,21 @@ export default function LicenseUpgradeClient({
   farmDiscountPercent: number;
   /** Plans are paid in cedis in Ghana and in US dollars everywhere else. */
   billingCurrency: BillingCurrency;
+  /** The currency prices are shown and charged in: cedis for a farm abroad while dollar checkout is off. */
+  priceCurrency: BillingCurrency;
 }) {
+  const abroadPayingCedis = billingCurrency === "USD" && priceCurrency === "GHS";
+  const cardNote = abroadPayingCedis
+    ? "Pay by card. You're charged in Ghana cedis and your bank converts it at its own rate."
+    : billingCurrency === "GHS"
+      ? "Mobile Money (MTN, Telecel, AirtelTigo), card or bank transfer."
+      : "Pay by card in US dollars.";
   // Mobile Money is a cedi payment, so it is only offered to farms in Ghana,
   // and only once an admin has set the number to send to.
   const manualPaymentEnabled = isManualPaymentReady(billing) && billingCurrency === "GHS";
   const paymentUnavailableMessage =
     billingCurrency === "USD"
-      ? "Online payment in US dollars is not available yet. Please contact us to subscribe."
+      ? "Online payment is not available right now. Please contact us to subscribe."
       : "Payments are paused right now. Please contact us to subscribe.";
   const router = useRouter();
   const [selectedType, setSelectedType] = useState<PlanTypeValue>(initialType);
@@ -329,12 +338,12 @@ export default function LicenseUpgradeClient({
   );
   const phonePlans = tiers.map(({ tier }) => {
     const config = billing.plans[selectedType][tier];
-    const monthly = planMonthlyPrice(config, billingCurrency);
+    const monthly = planMonthlyPrice(config, priceCurrency);
     const pricing = getTermPricing(selectedMonths, monthly, termDiscount(billing, selectedMonths), extraDiscounts);
     return {
       tier,
       name: config.name,
-      monthlyLabel: formatPlanPrice(monthly, billingCurrency),
+      monthlyLabel: formatPlanPrice(monthly, priceCurrency),
       staffLabel: staffLimitLabel(selectedType, config.staffLimit),
       isCurrent: onCurrentPaidPlan && planType === selectedType && access.tier === tier,
       allFeatures: PLAN_FEATURE_KEYS.every((key) => config.features.includes(key)),
@@ -343,7 +352,7 @@ export default function LicenseUpgradeClient({
       savings: pricing.savings,
     };
   });
-  const phoneMonthly = planMonthlyPrice(billing.plans[selectedType][phoneTier], billingCurrency);
+  const phoneMonthly = planMonthlyPrice(billing.plans[selectedType][phoneTier], priceCurrency);
   const phoneTerms = monthOptions.map((option) => ({
     months: option.months,
     discount: option.discount,
@@ -365,10 +374,10 @@ export default function LicenseUpgradeClient({
     : access.state === "LOCKED" || access.tier === "BASIC"
       ? "No active plan"
       : billing.plans[planType][access.tier as PaidTier].name;
-  const phoneFineprint = `${billingCurrency === "GHS" ? "Pay by Mobile Money, card or bank transfer." : "Pay by card in US dollars."} One-time payment, no auto-renew. When the term ends you have ${billing.trial.graceDays} ${billing.trial.graceDays === 1 ? "day" : "days"} to renew before paid features lock. Your records are kept.`;
+  const phoneFineprint = `${billingCurrency === "GHS" ? "Pay by Mobile Money, card or bank transfer." : cardNote} One-time payment, no auto-renew. When the term ends you have ${billing.trial.graceDays} ${billing.trial.graceDays === 1 ? "day" : "days"} to renew before paid features lock. Your records are kept.`;
   const manualDetails: ManualPaymentDetails | null = manualRequest
     ? {
-        amountLabel: formatCurrency(manualRequest.amount, billingCurrency),
+        amountLabel: formatCurrency(manualRequest.amount, priceCurrency),
         amountValue: manualRequest.amount.toFixed(2),
         planName: manualRequest.planName,
         network: billing.manualPayment.network,
@@ -411,7 +420,7 @@ export default function LicenseUpgradeClient({
         appliedPromo={appliedPromo}
         farmDiscountPercent={farmDiscountPercent}
         fineprint={phoneFineprint}
-        format={(value) => formatCurrency(value, billingCurrency)}
+        format={(value) => formatCurrency(value, priceCurrency)}
         paystackAvailable={paystackAvailable}
         manualPaymentEnabled={manualPaymentEnabled}
         unavailableMessage={paymentUnavailableMessage}
@@ -421,7 +430,7 @@ export default function LicenseUpgradeClient({
         manualRequest={
           manualRequest ? (
             <PhoneManualRequest
-              amount={formatCurrency(manualRequest.amount, billingCurrency)}
+              amount={formatCurrency(manualRequest.amount, priceCurrency)}
               planName={manualRequest.planName}
               rows={[
                 ...(billing.manualPayment.network ? [["Network", billing.manualPayment.network] as [string, string]] : []),
@@ -580,7 +589,7 @@ export default function LicenseUpgradeClient({
             <Smartphone className="h-4 w-4" /> Pay by Mobile Money
           </p>
           <p className="mt-3 text-base font-medium text-fg">
-            Send {formatCurrency(manualRequest.amount, billingCurrency)} for {manualRequest.planName}
+            Send {formatCurrency(manualRequest.amount, priceCurrency)} for {manualRequest.planName}
           </p>
           <dl className="mt-3 grid gap-2 sm:grid-cols-3">
             {billing.manualPayment.network ? (
@@ -603,7 +612,7 @@ export default function LicenseUpgradeClient({
       <section className="grid grid-cols-1 gap-6 md:grid-cols-2">
         {tiers.map((plan) => {
           const planConfig = billing.plans[selectedType][plan.tier];
-          const monthly = planMonthlyPrice(planConfig, billingCurrency);
+          const monthly = planMonthlyPrice(planConfig, priceCurrency);
           const pricing = getTermPricing(selectedMonths, monthly, termDiscount(billing, selectedMonths), extraDiscounts);
           const Icon = plan.icon;
           const isCurrent =
@@ -644,7 +653,7 @@ export default function LicenseUpgradeClient({
                   </div>
 
                   <div className="flex items-baseline gap-2">
-                    <span className="text-4xl font-medium text-fg">{formatPlanPrice(monthly, billingCurrency)}</span>
+                    <span className="text-4xl font-medium text-fg">{formatPlanPrice(monthly, priceCurrency)}</span>
                     <span className="text-sm font-medium text-fg/60">/ month</span>
                   </div>
 
@@ -677,7 +686,7 @@ export default function LicenseUpgradeClient({
                   <div className="rounded-lg border border-fg/10 bg-fg/5 p-4">
                     <p className="text-xs font-medium text-fg/40">Selected term total</p>
                     <p className="mt-2 text-xl font-medium text-fg">
-                      {selectedMonths} {selectedMonths === 1 ? "Month" : "Months"} - {formatCurrency(pricing.total, billingCurrency)}
+                      {selectedMonths} {selectedMonths === 1 ? "Month" : "Months"} - {formatCurrency(pricing.total, priceCurrency)}
                     </p>
                     {pricing.savings > 0 ? (
                       <p className="mt-1 text-sm font-medium text-fg">
@@ -688,7 +697,7 @@ export default function LicenseUpgradeClient({
                         ]
                           .filter(Boolean)
                           .join(" + ")}{" "}
-                        · save {formatCurrency(pricing.savings, billingCurrency)}
+                        · save {formatCurrency(pricing.savings, priceCurrency)}
                       </p>
                     ) : null}
                   </div>
@@ -708,12 +717,10 @@ export default function LicenseUpgradeClient({
                           : "bg-amber-500 text-[#451a03] hover:bg-amber-400",
                       )}
                     >
-                      {isCurrent ? "Renew" : "Pay"} {formatCurrency(pricing.total, billingCurrency)} with Paystack
+                      {isCurrent ? "Renew" : "Pay"} {formatCurrency(pricing.total, priceCurrency)} with Paystack
                     </Button>
                     <p className="text-center text-xs text-fg/50">
-                      {billingCurrency === "GHS"
-                        ? "Mobile Money (MTN, Telecel, AirtelTigo), card or bank transfer."
-                        : "Pay by card in US dollars."}{" "}
+                      {cardNote}{" "}
                       {manualPaymentEnabled ? (
                         <button
                           type="button"
@@ -739,7 +746,7 @@ export default function LicenseUpgradeClient({
                             : "bg-amber-500 text-[#451a03] hover:bg-amber-400",
                         )}
                       >
-                        Pay {formatCurrency(pricing.total, billingCurrency)} by Mobile Money
+                        Pay {formatCurrency(pricing.total, priceCurrency)} by Mobile Money
                       </Button>
                     ) : (
                       <p className="rounded-lg border border-fg/10 bg-fg/5 p-3 text-center text-sm text-fg/70">
@@ -747,7 +754,7 @@ export default function LicenseUpgradeClient({
                       </p>
                     )}
                     <p className="text-center text-xs leading-5 text-fg/60">
-                      One-time payment of {formatCurrency(pricing.total, billingCurrency)} for {selectedMonths}{" "}
+                      One-time payment of {formatCurrency(pricing.total, priceCurrency)} for {selectedMonths}{" "}
                       {selectedMonths === 1 ? "month" : "months"}. It does not renew automatically. When the term ends you have{" "}
                       {billing.trial.graceDays} {billing.trial.graceDays === 1 ? "day" : "days"} to renew before paid features lock, and your records are kept.{" "}
                       <Link href="/refunds" className="font-medium text-fg/80 underline underline-offset-2 hover:text-fg">
