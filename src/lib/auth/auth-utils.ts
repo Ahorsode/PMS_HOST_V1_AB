@@ -238,6 +238,14 @@ export function hasPermission(role: string, permissions: any, action: string): b
  * Used by both the Next.js web app and external clients (Flutter Desktop/Mobile).
  */
 export async function recordUserSession(userId: string, deviceType: string = 'Web') {
+  // Counted on the admin Usage page. Kept apart from the session row below so a
+  // failure in one never blocks the other, and so the count survives session cleanup.
+  try {
+    await prisma.loginEvent.create({ data: { userId } })
+  } catch (err) {
+    console.error('[recordUserSession] Failed to record login event:', err)
+  }
+
   try {
     const farmMember = await prisma.farmMember.findFirst({
       where: { userId },

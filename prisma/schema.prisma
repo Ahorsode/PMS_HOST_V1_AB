@@ -45,6 +45,7 @@ model User {
   orders                Order[]
   sales                 Sale[]
   sessions              Session[]
+  loginEvents           LoginEvent[]
   deviceRegistrations   DeviceRegistration[]
   subscriptionEvents     SubscriptionEvent[]
   userPermissions       UserPermission[]
@@ -88,6 +89,18 @@ model Session {
 
   @@index([userId])
   @@map("sessions")
+}
+
+// One row per successful sign-in (web, desktop or mobile). Only counted on the
+// admin Usage page; sessions rows can't be used because they get deleted.
+model LoginEvent {
+  id         String   @id @default(dbgenerated("(gen_random_uuid())::text"))
+  userId     String?  @map("user_id")
+  loggedInAt DateTime @default(now()) @map("logged_in_at")
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([loggedInAt])
+  @@map("login_events")
 }
 
 // One row per user per accepted Terms/Privacy version, kept as evidence of

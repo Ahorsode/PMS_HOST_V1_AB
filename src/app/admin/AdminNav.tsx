@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, useTransition, type ElementType, type ReactNode } from 'react'
 import {
   Activity,
+  BarChart3,
   CreditCard,
   Gauge,
   LayoutDashboard,
@@ -28,7 +29,7 @@ import { adminCan, ADMIN_ROLE_DETAILS, isAdminRole, type AdminPermission } from 
 
 type NavItem = { href: string; label: string; icon: ElementType; permission: AdminPermission }
 
-/** Grouped so twelve pages stay scannable in a sidebar or a phone menu. */
+/** Grouped so thirteen pages stay scannable in a sidebar or a phone menu. */
 const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: 'Farms',
@@ -36,6 +37,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { href: '/admin', label: 'Overview', icon: LayoutDashboard, permission: 'farms.view' },
       { href: '/admin/farms', label: 'Farms', icon: Server, permission: 'farms.view' },
       { href: '/admin/users', label: 'Users', icon: UsersRound, permission: 'farms.view' },
+      { href: '/admin/usage', label: 'Usage', icon: BarChart3, permission: 'farms.view' },
       { href: '/admin/messages', label: 'Messages', icon: Megaphone, permission: 'farms.view' },
     ],
   },
