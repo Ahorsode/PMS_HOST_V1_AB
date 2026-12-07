@@ -15,7 +15,8 @@ import {
   Select,
 } from '@/components/ui/form';
 import { getLivestockUnit } from '@/lib/utils/growth-utils';
-import { createBatch, updateBatch, logHealthEvent } from '@/lib/actions/batch-actions';
+import { createBatch, updateBatch, logHealthEvent, logMortalityInIsolation } from '@/lib/actions/batch-actions';
+import { DeathSourceDialog, type DeathSource } from '../mortality/DeathSourceDialog';
 import { createIsolationRoom } from '@/lib/actions/dashboard-actions';
 import { Activity, Skull } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -56,6 +57,8 @@ export const MORTALITY_REASONS: Record<string, string[]> = {
 export const LivestockForm = ({ houses, isolationRooms = [], batch, mode, defaultHealthType, onClose }: LivestockFormProps) => {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
+  /** Deaths ask one last question, active flock or quarantine, before they are saved. */
+  const [askDeathSource, setAskDeathSource] = useState(false);
   const [formData, setFormData] = useState({
     houseId: batch?.houseId || (houses[0]?.id || ''),
     batchName: batch?.batchName || '',
@@ -99,6 +102,14 @@ export const LivestockForm = ({ houses, isolationRooms = [], batch, mode, defaul
   const handleSubmit = async (e: any) => {
     if (e && e.preventDefault) e.preventDefault();
     if (isLoading) return;
+    if (mode === 'mortality' && formData.healthType === 'DEAD') {
+      setAskDeathSource(true);
+      return;
+    }
+    await save();
+  };
+
+  const save = async (deathSource?: DeathSource) => {
     setIsLoading(true);
     try {
       let res;
@@ -145,20 +156,29 @@ export const LivestockForm = ({ houses, isolationRooms = [], batch, mode, defaul
           }
         }
 
-        res = await logHealthEvent({
+        const subCategory = formData.category === 'Unknown' ? 'Unknown cause yet' : formData.subCategory;
+        res = deathSource === 'quarantine' ? await logMortalityInIsolation({
+          batchId: batch.id,
+          count: Number(formData.mortalityCount) || 0,
+          category: formData.category,
+          subCategory,
+          reason: formData.reason,
+          logDate: new Date().toISOString(),
+        }) : await logHealthEvent({
           batchId: batch.id,
           type: formData.healthType,
           count: Number(formData.mortalityCount) || 0,
           isolationRoomId: formData.healthType === 'SICK' ? String(finalIsolationRoomId) : undefined,
           category: formData.category,
-          subCategory: formData.category === 'Unknown' ? 'Unknown cause yet' : formData.subCategory,
+          subCategory,
           reason: formData.reason,
           logDate: new Date().toISOString(),
         });
       }
 
       if (res?.success) {
-        toast.success(mode === 'create' ? 'Flock added' : mode === 'edit' ? 'Flock updated' : formData.healthType === 'SICK' ? 'Birds moved to isolation' : 'Deaths recorded');
+        toast.success(mode === 'create' ? 'Flock added' : mode === 'edit' ? 'Flock updated' : formData.healthType === 'SICK' ? 'Birds moved to isolation' : deathSource === 'quarantine' ? 'Deaths in quarantine recorded' : 'Deaths recorded');
+        setAskDeathSource(false);
         onClose();
         router.refresh();
       } else {
@@ -174,7 +194,10 @@ export const LivestockForm = ({ houses, isolationRooms = [], batch, mode, defaul
 
 
 
-  const currentRemaining = batch?.currentCount || 0;
+  const activeRemaining = batch?.currentCount || 0;
+  const quarantineCount = batch?.isolationCount || 0;
+  // A death can come from the active flock or from quarantine; the last popup checks which.
+  const currentRemaining = formData.healthType === 'DEAD' ? Math.max(activeRemaining, quarantineCount) : activeRemaining;
   const isMortalityExceeded = mode === 'mortality' && Number(formData.mortalityCount) > currentRemaining;
   const isSick = formData.healthType === 'SICK';
   const unitLabel = getLivestockUnit(mode === 'mortality' ? batch?.type : formData.type);
@@ -212,7 +235,11 @@ export const LivestockForm = ({ houses, isolationRooms = [], batch, mode, defaul
                 }}
                 required
                 placeholder="e.g. 3"
-                hint={`${currentRemaining.toLocaleString()} in this flock now`}
+                hint={
+                  !isSick && quarantineCount > 0
+                    ? `${activeRemaining.toLocaleString()} in this flock, ${quarantineCount.toLocaleString()} in quarantine`
+                    : `${activeRemaining.toLocaleString()} in this flock now`
+                }
                 error={
                   isMortalityExceeded
                     ? `Only ${currentRemaining.toLocaleString()} are left in this flock. Enter a smaller number.`
@@ -402,6 +429,18 @@ export const LivestockForm = ({ houses, isolationRooms = [], batch, mode, defaul
           {mode === 'create' ? 'Add flock' : mode === 'edit' ? 'Save changes' : isSick ? 'Move to isolation' : 'Record deaths'}
         </Button>
       </FormActions>
+
+      {mode === 'mortality' && (
+        <DeathSourceDialog
+          isOpen={askDeathSource}
+          count={Number(formData.mortalityCount) || 0}
+          activeCount={activeRemaining}
+          quarantineCount={quarantineCount}
+          saving={isLoading}
+          onChoose={(source) => save(source)}
+          onCancel={() => setAskDeathSource(false)}
+        />
+      )}
     </Form>
   );
 };

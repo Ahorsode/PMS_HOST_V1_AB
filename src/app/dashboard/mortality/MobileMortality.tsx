@@ -13,10 +13,11 @@ import { QlHero, QlLabel } from '@/components/ui/ql/Surface';
 import { QlStepper } from '@/components/ui/ql/Stepper';
 import { QlDerived } from '@/components/ui/ql/Derived';
 import { QL_PRIMARY_ATTR } from '@/components/ui/ql/primary';
-import { logHealthEvent } from '@/lib/actions/batch-actions';
+import { logHealthEvent, logMortalityInIsolation } from '@/lib/actions/batch-actions';
 import { formatLivestockType, getLivestockUnit } from '@/lib/utils/growth-utils';
 import { CausePicker } from './CausePicker';
 import { LineGauge } from './LineGauge';
+import { DeathSourceDialog, type DeathSource } from './DeathSourceDialog';
 import {
   causeLabel,
   causeTotals,
@@ -30,7 +31,7 @@ import {
   type DeathLog,
 } from './mortality-math';
 
-type Batch = { id: string; batchName?: string | null; type: string; currentCount: number };
+type Batch = { id: string; batchName?: string | null; type: string; currentCount: number; isolationCount?: number | null };
 
 const nf = (n: number) => n.toLocaleString('en-US');
 const pctText = (pct: number) => `${pct < 0.1 && pct > 0 ? pct.toFixed(2) : pct.toFixed(1)}%`;
@@ -278,27 +279,36 @@ function LogDeathsSheet({ open, onOpenChange, batches }: { open: boolean; onOpen
   const [detail, setDetail] = useState('Unknown cause yet');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  /** The last question before saving: active flock or quarantine. */
+  const [askSource, setAskSource] = useState(false);
 
   const batch = batches.find((entry) => entry.id === batchId) ?? batches[0];
   const flock = batch?.currentCount ?? 0;
+  const quarantined = batch?.isolationCount ?? 0;
+  const maxDeaths = Math.max(flock, quarantined);
   const pct = sharePercent(count, flock);
   const causeReady = cause === 'Unknown' || !!detail;
 
-  const submit = async () => {
-    if (!batch || count < 1 || count > flock || !causeReady) return;
+  const ready = !!batch && count >= 1 && count <= maxDeaths && causeReady;
+
+  const submit = async (source: DeathSource) => {
+    if (!batch || !ready) return;
     setSaving(true);
     try {
-      const res = await logHealthEvent({
+      const details = {
         batchId: batch.id,
-        type: 'DEAD',
         count,
         category: cause,
         subCategory: cause === 'Unknown' ? 'Unknown cause yet' : detail,
         reason: notes,
         logDate: new Date().toISOString(),
-      });
+      };
+      const res = source === 'quarantine'
+        ? await logMortalityInIsolation(details)
+        : await logHealthEvent({ ...details, type: 'DEAD' });
       if (res?.success) {
-        toast.success('Deaths recorded');
+        toast.success(source === 'quarantine' ? 'Deaths in quarantine recorded' : 'Deaths recorded');
+        setAskSource(false);
         onOpenChange(false);
         setCount(1);
         setNotes('');
@@ -327,13 +337,14 @@ function LogDeathsSheet({ open, onOpenChange, batches }: { open: boolean; onOpen
                   aria-checked={selected}
                   onClick={() => {
                     setBatchId(entry.id);
-                    setCount((value) => Math.min(value, Math.max(entry.currentCount, 1)));
+                    setCount((value) => Math.min(value, Math.max(entry.currentCount, entry.isolationCount ?? 0, 1)));
                   }}
                   className={cn('relative flex min-h-14 w-full flex-col justify-center rounded-2xl border px-4 py-2 text-left', selected ? 'border-ql-mint/60 bg-ql-mint/[0.06]' : 'border-ql-line bg-ql-surface')}
                 >
                   <span className="text-sm font-semibold">{entry.batchName || `Unit ${index + 1}`}</span>
                   <span className="font-ql-mono text-[11px] text-ql-muted">
                     {formatLivestockType(entry.type)} · {nf(entry.currentCount)} {getLivestockUnit(entry.type).toLowerCase()}
+                    {entry.isolationCount ? ` · ${nf(entry.isolationCount)} in quarantine` : ''}
                   </span>
                   {selected ? <Check aria-hidden="true" className="absolute right-4 top-4 h-4 w-4 text-ql-mint" strokeWidth={2.5} /> : null}
                 </button>
@@ -343,9 +354,9 @@ function LogDeathsSheet({ open, onOpenChange, batches }: { open: boolean; onOpen
         </div>
 
         <div className="space-y-2">
-          <QlStepper label="How many died" hint="Today" tone="coral" value={count} min={1} max={Math.max(flock, 1)} onChange={setCount} />
+          <QlStepper label="How many died" hint="Today" tone="coral" value={count} min={1} max={Math.max(maxDeaths, 1)} onChange={setCount} />
           <div className="flex flex-wrap gap-2" role="group" aria-label="Quick counts">
-            {[1, 3, 5, 10, 25].filter((n) => n <= flock).map((n) => (
+            {[1, 3, 5, 10, 25].filter((n) => n <= maxDeaths).map((n) => (
               <button
                 key={n}
                 type="button"
@@ -390,10 +401,19 @@ function LogDeathsSheet({ open, onOpenChange, batches }: { open: boolean; onOpen
         {!causeReady ? (
           <p className="text-center font-ql-mono text-[11px] uppercase tracking-[0.08em] text-ql-amber">Pick what exactly, or set the cause to unknown</p>
         ) : null}
-        <button type="button" onClick={submit} disabled={saving || !batch || count < 1 || count > flock || !causeReady} className={qlButton('filled', 'min-h-12 w-full rounded-2xl')}>
+        <button type="button" onClick={() => setAskSource(true)} disabled={saving || !ready} className={qlButton('filled', 'min-h-12 w-full rounded-2xl')}>
           {saving ? 'Saving…' : `Log ${nf(count)} ${count === 1 ? 'death' : 'deaths'}`}
         </button>
       </div>
+      <DeathSourceDialog
+        isOpen={askSource}
+        count={count}
+        activeCount={flock}
+        quarantineCount={quarantined}
+        saving={saving}
+        onChoose={submit}
+        onCancel={() => setAskSource(false)}
+      />
     </Dialog>
   );
 }

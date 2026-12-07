@@ -507,6 +507,7 @@ export function MobileFlockDetail({ data, eggsPerCrate = 30 }: { data: any; eggs
           batchId={batch.id}
           batchName={batch.batchName || 'This batch'}
           currentCount={batch.currentCount}
+          isolationCount={batch.isolationCount ?? 0}
           isLayer={metrics.isLayer}
           feedInventory={forms.feedInventory}
           allocationBatches={forms.allocationBatches}

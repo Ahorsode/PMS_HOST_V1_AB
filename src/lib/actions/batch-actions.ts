@@ -315,7 +315,8 @@ export async function logMortalityInIsolation(data: {
   count: number,
   reason?: string,
   category?: string,
-  subCategory?: string
+  subCategory?: string,
+  logDate?: string
 }) {
   const { userId, activeFarmId } = await getAuthContext()
   if (!activeFarmId) return { success: false, error: 'No active farm selected' }
@@ -345,7 +346,7 @@ export async function logMortalityInIsolation(data: {
         reason: data.reason || 'Mortality while in isolation',
         category: data.category || 'Health',
         subCategory: data.subCategory || 'Isolation Mortality',
-        logDate: new Date(),
+        logDate: new Date(data.logDate || new Date()),
         userId: userId
       }
     })

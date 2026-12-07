@@ -24,7 +24,8 @@ import { buttonClass, tone } from '../flock-ui'
 import { logWeight } from '@/lib/actions/dashboard-actions'
 import { createFeedingLog } from '@/lib/actions/feed-actions'
 import { createEggProduction } from '@/lib/actions/egg-actions'
-import { logHealthEvent } from '@/lib/actions/batch-actions'
+import { logHealthEvent, logMortalityInIsolation } from '@/lib/actions/batch-actions'
+import { DeathSourceDialog, type DeathSource } from '../../mortality/DeathSourceDialog'
 import { createOrder } from '@/lib/actions/order-actions'
 import { createExpense } from '@/lib/actions/expense-actions'
 import { useMoney } from '@/components/providers/CurrencyProvider'
@@ -48,6 +49,8 @@ interface Props {
   batchId: string
   batchName: string
   currentCount: number
+  /** Birds of this batch in quarantine; deaths can be logged against them. */
+  isolationCount?: number
   isLayer: boolean
   feedInventory: FeedOption[]
   allocationBatches: AllocationBatch[]
@@ -82,6 +85,7 @@ export function FlockQuickLog({
   batchId,
   batchName,
   currentCount,
+  isolationCount = 0,
   isLayer,
   feedInventory,
   allocationBatches,
@@ -130,7 +134,7 @@ export function FlockQuickLog({
         {active === 'weight' ? <WeightForm batchId={batchId} onDone={() => setActive(null)} /> : null}
         {active === 'feed' ? <FeedForm batchId={batchId} feedInventory={feedInventory} onDone={() => setActive(null)} /> : null}
         {active === 'eggs' ? <EggsForm batchId={batchId} onDone={() => setActive(null)} /> : null}
-        {active === 'mortality' ? <MortalityForm batchId={batchId} onDone={() => setActive(null)} /> : null}
+        {active === 'mortality' ? <MortalityForm batchId={batchId} currentCount={currentCount} isolationCount={isolationCount} onDone={() => setActive(null)} /> : null}
         {active === 'sale' ? <SaleForm batchId={batchId} batchName={batchName} currentCount={currentCount} onDone={() => setActive(null)} /> : null}
         {active === 'expense' ? (
           <ExpenseForm batchId={batchId} allocationBatches={allocationBatches} onDone={() => setActive(null)} />
@@ -311,8 +315,20 @@ function EggsForm({ batchId, onDone }: { batchId: string; onDone: () => void }) 
   )
 }
 
-function MortalityForm({ batchId, onDone }: { batchId: string; onDone: () => void }) {
+function MortalityForm({
+  batchId,
+  currentCount,
+  isolationCount,
+  onDone,
+}: {
+  batchId: string
+  currentCount: number
+  isolationCount: number
+  onDone: () => void
+}) {
   const { isPending, error, run } = useSubmit(onDone)
+  /** Deaths ask one last question, active flock or quarantine, before they are saved. */
+  const [askSource, setAskSource] = useState(false)
   const [type, setType] = useState<'DEAD' | 'SICK'>('DEAD')
   const [count, setCount] = useState('')
   const [category, setCategory] = useState('Unknown')
@@ -320,22 +336,34 @@ function MortalityForm({ batchId, onDone }: { batchId: string; onDone: () => voi
   const [reason, setReason] = useState('')
   const [logDate, setLogDate] = useState(today())
 
+  const save = (source?: DeathSource) => {
+    const details = {
+      batchId,
+      count: Number(count),
+      category,
+      subCategory: subCategory || category,
+      reason: reason || undefined,
+      logDate,
+    }
+    run(async () => {
+      const res = source === 'quarantine'
+        ? await logMortalityInIsolation(details)
+        : await logHealthEvent({ ...details, type })
+      if (res?.success) setAskSource(false)
+      return res
+    })
+  }
+
   return (
     <Form
       onSubmit={(e) => {
         e.preventDefault()
         if (!count) return
-        run(() =>
-          logHealthEvent({
-            batchId,
-            type,
-            count: Number(count),
-            category,
-            subCategory: subCategory || category,
-            reason: reason || undefined,
-            logDate,
-          })
-        )
+        if (type === 'DEAD') {
+          setAskSource(true)
+          return
+        }
+        save()
       }}
     >
       <FormError>{error}</FormError>
@@ -365,6 +393,15 @@ function MortalityForm({ batchId, onDone }: { batchId: string; onDone: () => voi
         <Input label="Notes" optional value={reason} onChange={(e) => setReason(e.target.value)} disabled={isPending} />
       </FormSection>
       <QuickLogActions onCancel={onDone} isPending={isPending} label="Save" loadingText="Saving" />
+      <DeathSourceDialog
+        isOpen={askSource}
+        count={Number(count) || 0}
+        activeCount={currentCount}
+        quarantineCount={isolationCount}
+        saving={isPending}
+        onChoose={save}
+        onCancel={() => setAskSource(false)}
+      />
     </Form>
   )
 }

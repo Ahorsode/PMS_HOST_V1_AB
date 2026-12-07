@@ -74,6 +74,7 @@ export const FlockDetailClient = ({ data, eggsPerCrate = 30 }: FlockDetailClient
         batchId={batch.id}
         batchName={batch.batchName || 'This batch'}
         currentCount={batch.currentCount}
+        isolationCount={batch.isolationCount ?? 0}
         isLayer={metrics.isLayer}
         feedInventory={forms.feedInventory}
         allocationBatches={forms.allocationBatches}
