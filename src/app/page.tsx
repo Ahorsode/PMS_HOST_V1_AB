@@ -4,16 +4,6 @@ import { getBillingConfig } from '@/lib/billing/billing-config';
 import { getAppSettings } from '@/lib/settings/app-settings';
 import { activeAnnouncement, type SiteSettings } from '@/lib/settings/schemas';
 import { AnnouncementBanner } from '@/components/site/AnnouncementBanner';
-import { PricingPlans, type PricingPlan } from '@/components/site/PricingPlans';
-import {
-  formatGhs,
-  formatPlanPrice,
-  PAID_TIERS,
-  PLAN_FEATURE_DETAILS,
-  PLAN_TYPES,
-  staffLimitLabel,
-  type BillingConfig,
-} from '@/lib/billing/pricing';
 import {
   ArrowRight,
   Banknote,
@@ -43,8 +33,8 @@ import {
 import { qlFontVariables } from '@/components/ui/ql/fonts';
 import { qlButton } from '@/components/ui/ql/Button';
 import { QL_PRIMARY_ATTR } from '@/components/ui/ql/primary';
-import { buildMobilePricing, moduleChips } from '@/components/site/landing/landing-plans';
-import { MobilePricing } from '@/components/site/landing/MobilePricing';
+import { moduleChips } from '@/components/site/landing/landing-plans';
+import { PricingContact } from '@/components/site/landing/PricingContact';
 import { MobileSamplePreview } from '@/components/site/landing/MobileSamplePreview';
 import {
   MobileAuditNote,
@@ -144,50 +134,9 @@ function buildContacts(contact: SiteSettings['contact']) {
   ];
 }
 
-// Prices come from the admin Plans & Pricing page. Saving there revalidates this
-// page; the hourly refresh also covers a build that could not reach the database.
+// Landing copy and contact details come from the admin settings. Saving there
+// revalidates this page; the hourly refresh also covers a build that could not reach the database.
 export const revalidate = 3600;
-
-/** In every paid plan; the admin-configurable features are listed after these. */
-const coreFeatures = [
-  'Egg, feed and mortality logging',
-  'Houses and livestock batches',
-  'Sales and orders',
-  'Inventory and feed formulation',
-  'Reports and analytics',
-];
-
-/** Plan cards from the admin-set names, prices, staff limits and features. */
-function buildPlans(billing: BillingConfig, landing: SiteSettings['landing']): PricingPlan[] {
-  // Yearly uses the admin-set 12-month term discount, when that term is offered.
-  const offersYearly = billing.offeredTerms.includes(12);
-  const yearlyFactor = 12 * (1 - (billing.termDiscounts['12'] ?? 0));
-  const round = (n: number) => Math.round(n * 100) / 100;
-  return PLAN_TYPES.flatMap((planType) =>
-    PAID_TIERS.map((tier) => {
-      const plan = billing.plans[planType][tier];
-      return {
-        name: plan.name,
-        // Farms in Ghana pay in cedis; everyone else pays in US dollars.
-        monthly: { ghs: formatGhs(plan.monthlyPrice), usd: formatPlanPrice(plan.monthlyPriceUsd, 'USD') },
-        yearly: offersYearly
-          ? {
-              ghs: formatGhs(round(plan.monthlyPrice * yearlyFactor)),
-              usd: formatPlanPrice(round(plan.monthlyPriceUsd * yearlyFactor), 'USD'),
-              ghsPerMonth: formatGhs(round((plan.monthlyPrice * yearlyFactor) / 12)),
-            }
-          : null,
-        description: landing.planDescriptions[planType][tier],
-        highlight: landing.highlightedPlan?.planType === planType && landing.highlightedPlan.tier === tier,
-        features: [
-          staffLimitLabel(planType, plan.staffLimit),
-          ...coreFeatures,
-          ...plan.features.map((feature) => PLAN_FEATURE_DETAILS[feature].label),
-        ],
-      };
-    }),
-  );
-}
 
 const eggBars = [62, 70, 66, 78, 74, 84, 90];
 const mortalityBars = [30, 22, 26, 18, 14, 12, 10];
@@ -276,20 +225,12 @@ function DashboardPreview() {
 export default async function LandingPage() {
   const [billing, site] = await Promise.all([getBillingConfig(), getAppSettings('site')]);
   const { landing } = site;
-  const plans = buildPlans(billing, landing);
   const contacts = buildContacts(site.contact);
   const announcement = activeAnnouncement(site, 'landing');
-  // Only the longer terms that are offered and actually discounted, e.g. "3, 6 or 12".
-  const discountedTerms = billing.offeredTerms.filter((months) => months > 1 && billing.termDiscounts[`${months}`] > 0);
-  const maxDiscountPercent = Math.round(Math.max(0, ...discountedTerms.map((months) => billing.termDiscounts[`${months}`])) * 100);
-  const termList = discountedTerms.length > 1
-    ? `${discountedTerms.slice(0, -1).join(', ')} or ${discountedTerms[discountedTerms.length - 1]}`
-    : String(discountedTerms[0] ?? '');
 
   const year = new Date().getFullYear();
   const copyright = `© ${year} ${BUSINESS_NAME}${BUSINESS_ADDRESS ? `, ${BUSINESS_ADDRESS}` : ''}. All rights reserved.`;
   const chips = moduleChips(billing);
-  const mobilePricing = buildMobilePricing(billing, landing.planDescriptions, landing.highlightedPlan);
 
   return (
     <div className={`relative min-h-screen overflow-x-hidden bg-ql-ground text-white md:bg-[#050d0a] ${qlFontVariables}`}>
@@ -411,7 +352,7 @@ export default async function LandingPage() {
               <MobileModuleLinks />
               <MobileFeatureRows features={features} chips={chips} />
               <a href="#pricing" className={qlButton('ghost', 'mt-3 w-full border-ql-line text-ql-text hover:bg-ql-text/[0.04]')}>
-                Compare plans
+                Ask about pricing
                 <ArrowRight aria-hidden="true" className="h-4 w-4 text-ql-mint" />
               </a>
             </div>
@@ -523,27 +464,9 @@ export default async function LandingPage() {
 
         {/* Pricing */}
         <section id="pricing" className="scroll-mt-16 border-t border-ql-line py-12 md:scroll-mt-20 md:border-t-0 md:py-24">
-          <div className="mx-auto max-w-[1440px] px-4 sm:px-6">
-            <div className="md:hidden">
-              <MobileSectionHead label="Pricing" title={`Try everything free for ${billing.trial.days} days.`}>
-                {landing.pricingIntro.replaceAll('{trialDays}', String(billing.trial.days))}
-              </MobileSectionHead>
-              <MobilePricing data={mobilePricing} />
-            </div>
-            <div className="mx-auto hidden max-w-2xl text-center md:block">
-              <p className="text-lg font-extrabold uppercase tracking-[0.2em] text-emerald-300 sm:text-xl">Pricing</p>
-              <h2 className="mt-3 text-4xl font-bold tracking-tight sm:text-5xl">Try everything free for 30 days.</h2>
-              <p className="mt-4 text-base text-white/65 sm:text-lg">
-                {landing.pricingIntro.replaceAll('{trialDays}', String(billing.trial.days))}{maxDiscountPercent > 0 ? ` Pay for ${termList} months to save up to ${maxDiscountPercent}%.` : ''}
-              </p>
-            </div>
-
-            <div className="hidden md:block">
-              <PricingPlans
-                plans={plans}
-                yearlySavePercent={Math.round((billing.termDiscounts['12'] ?? 0) * 100)}
-              />
-            </div>
+          {/* Price cards are hidden: visitors reach us for plans and prices instead. */}
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+            <PricingContact contact={site.contact} trialDays={billing.trial.days} />
           </div>
         </section>
 
