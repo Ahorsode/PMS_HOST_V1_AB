@@ -3,6 +3,9 @@
 import prisma from '@/lib/db'
 import { revalidatePath, unstable_cache } from 'next/cache'
 import { getAuthContext } from '@/lib/auth/auth-utils'
+import { belongsToFarm } from '@/lib/farm/farm-ownership'
+import { canLogFeed } from '@/lib/farm/flock-log-access'
+import { checkWorkerPermissions } from './staff-actions'
 import { FeedType, LivestockType } from '@prisma/client'
 import { checkRateLimit, rateLimitActionError } from '@/lib/performance/rate-limit'
 import { expireTag, farmCacheTags, revalidateFarmPerformanceCaches } from '@/lib/performance/cache-tags'
@@ -42,6 +45,9 @@ export async function createFeedFormulation(data: {
 }) {
   const { userId, activeFarmId } = await getAuthContext()
   if (!activeFarmId) throw new Error('No active farm selected')
+
+  const hasEditAccess = await checkWorkerPermissions('feeding', 'edit')
+  if (!hasEditAccess) return { success: false, error: 'Unauthorized: Missing Edit Feeding Permission' }
 
   const limitResult = await checkRateLimit({
     policy: 'feed.write',
@@ -181,6 +187,9 @@ export async function deleteFeedFormulation(id: string) {
   const { userId, activeFarmId } = await getAuthContext()
   if (!activeFarmId) throw new Error('No active farm selected')
 
+  const hasEditAccess = await checkWorkerPermissions('feeding', 'edit')
+  if (!hasEditAccess) return { success: false, error: 'Unauthorized: Missing Edit Feeding Permission' }
+
   try {
     await prisma.feedFormulation.delete({
       where: { id, farmId: activeFarmId }
@@ -240,6 +249,8 @@ export async function createFeedingLog(data: {
 }) {
   const { userId, activeFarmId } = await getAuthContext()
   if (!activeFarmId) return { success: false, error: 'No active farm selected' }
+
+  if (!(await canLogFeed())) return { success: false, error: 'Unauthorized: Missing Edit Feeding Permission' }
 
   const limitResult = await checkRateLimit({
     policy: 'feed.write',
@@ -344,9 +355,15 @@ export async function updateFeedingLog(id: string, data: any) {
   const { activeFarmId } = await getAuthContext()
   if (!activeFarmId) throw new Error('No active farm selected')
 
+  const hasEditAccess = await checkWorkerPermissions('feeding', 'edit')
+  if (!hasEditAccess) return { success: false, error: 'Unauthorized: Missing Edit Feeding Permission' }
+
   try {
+    if (!(await belongsToFarm(prisma, 'inventory', activeFarmId, data.feedTypeId))) {
+      return { success: false, error: 'Selected feed inventory item was not found' }
+    }
     await prisma.feedingLog.update({
-      where: { id },
+      where: { id, farmId: activeFarmId },
       data: {
         amountConsumed: data.amountConsumed,
         feedTypeId: data.feedTypeId,
@@ -366,6 +383,9 @@ export async function deleteFeedingLog(id: string, reason: string) {
   const { userId, activeFarmId } = await getAuthContext()
   if (!activeFarmId) throw new Error('No active farm selected')
 
+  const hasEditAccess = await checkWorkerPermissions('feeding', 'edit')
+  if (!hasEditAccess) return { success: false, error: 'Unauthorized: Missing Edit Feeding Permission' }
+
   if (!reason || reason.trim().length < 5) return { success: false, error: 'A valid reason is required for deletion' }
 
   try {
@@ -383,7 +403,7 @@ export async function deleteFeedingLog(id: string, reason: string) {
     }
 
     await prisma.feedingLog.update({
-      where: { id },
+      where: { id, farmId: activeFarmId },
       data: { isDeleted: true, deletedAt: new Date() }
     })
     revalidatePath('/dashboard/feed')
@@ -400,9 +420,12 @@ export async function restoreFeedingLog(id: string) {
   const { userId, activeFarmId } = await getAuthContext()
   if (!activeFarmId) throw new Error('No active farm selected')
 
+  const hasEditAccess = await checkWorkerPermissions('feeding', 'edit')
+  if (!hasEditAccess) return { success: false, error: 'Unauthorized: Missing Edit Feeding Permission' }
+
   try {
     await prisma.feedingLog.update({
-      where: { id },
+      where: { id, farmId: activeFarmId },
       data: { isDeleted: false }
     })
     revalidatePath('/dashboard/feed')

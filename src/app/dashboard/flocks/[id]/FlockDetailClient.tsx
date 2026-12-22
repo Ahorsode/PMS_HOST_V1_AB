@@ -79,6 +79,8 @@ export const FlockDetailClient = ({ data, eggsPerCrate = 30 }: FlockDetailClient
         feedInventory={forms.feedInventory}
         allocationBatches={forms.allocationBatches}
         canEditFinance={finance.canEditFinance}
+        canLogFeed={forms.canLogFeed}
+        canLogWeight={forms.canLogWeight}
       />
 
       {/* Operational metrics */}

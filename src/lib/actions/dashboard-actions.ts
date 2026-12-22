@@ -3,6 +3,8 @@
 import prisma from '@/lib/db'
 import { revalidatePath, unstable_cache } from 'next/cache'
 import { getAuthContext } from '@/lib/auth/auth-utils'
+import { belongsToFarm } from '@/lib/farm/farm-ownership'
+import { canLogWeight } from '@/lib/farm/flock-log-access'
 import bcrypt from 'bcryptjs'
 import { redirect } from 'next/navigation'
 import { checkWorkerPermissions } from './staff-actions'
@@ -620,6 +622,7 @@ export async function logFeeding(data: {
 
   const hasAccess = await checkWorkerPermissions('feeding', 'edit')
   if (!hasAccess) throw new Error('Unauthorized')
+  if (!(await belongsToFarm(prisma, 'livestock', activeFarmId, data.batchId))) throw new Error('Batch not found')
 
   const limitResult = await checkRateLimit({
     policy: 'feed.write',
@@ -809,6 +812,7 @@ export async function logProduction(data: {
   const hasMortalityAccess = !canLogMortality || (await checkWorkerPermissions('mortality', 'edit'))
   const hasAccess = hasEggAccess && hasMortalityAccess
   if (!hasAccess) throw new Error('Unauthorized')
+  if (!(await belongsToFarm(prisma, 'livestock', activeFarmId, data.batchId))) throw new Error('Batch not found')
 
   return await (prisma as any).$withFarmContext(userId, activeFarmId, async (tx: any) => {
     // Log eggs if collected
@@ -1451,6 +1455,12 @@ export async function logWeight(data: {
 }) {
   const { userId, activeFarmId } = await getAuthContext()
   if (!activeFarmId) throw new Error('No active farm selected')
+
+  if (!(await canLogWeight())) return { success: false, error: 'Unauthorized: Missing Edit Livestock Permission' }
+
+  if (!(await belongsToFarm(prisma, 'livestock', activeFarmId, data.batchId))) {
+    return { success: false, error: 'Batch not found' }
+  }
 
   return await (prisma as any).$withFarmContext(userId, activeFarmId, async (tx: any) => {
     const record = await tx.weightRecord.create({
