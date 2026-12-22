@@ -5,6 +5,8 @@ import { getFarmCurrency } from '@/lib/farm/farm-currency'
 import { formatMoneyCode } from '@/lib/utils'
 import { revalidatePath } from 'next/cache'
 import { getAuthContext, hasPermission } from '@/lib/auth/auth-utils'
+import { belongsToFarm } from '@/lib/farm/farm-ownership'
+import { checkWorkerPermissions } from './staff-actions'
 import { revalidateFarmPerformanceCaches } from '@/lib/performance/cache-tags'
 import { checkRateLimit, rateLimitActionError } from '@/lib/performance/rate-limit'
 import { parseFinancialLogDate } from '@/lib/finance/financial-dates'
@@ -192,6 +194,9 @@ export async function createOrder(data: {
 
   try {
     const result = await prisma.$transaction(async (tx) => {
+      if (!(await belongsToFarm(tx, 'customer', activeFarmId, data.customerId))) {
+        throw new Error('Selected customer was not found')
+      }
       const canOverridePrice = PRICE_OVERRIDE_ROLES.has(role)
       const salesSettings = await tx.salesSettings.findUnique({ where: { farmId: activeFarmId } })
       const allowWorkerDiscounts = salesSettings?.allowWorkerDiscounts ?? true
@@ -583,6 +588,9 @@ export async function getAllOrders() {
 export async function updateOrderStatus(id: string, status: string) {
   const { userId, role, activeFarmId, permissions } = await getAuthContext()
   if (!activeFarmId) throw new Error('No active farm selected')
+
+  const hasEditAccess = await checkWorkerPermissions('sales', 'edit')
+  if (!hasEditAccess) return { success: false, error: 'Unauthorized: Missing Edit Sales Permission' }
 
   const limitResult = await checkRateLimit({ policy: 'orders.write', scope: 'updateOrderStatus', farmId: activeFarmId, userId })
   if (!limitResult.ok) return rateLimitActionError(limitResult)

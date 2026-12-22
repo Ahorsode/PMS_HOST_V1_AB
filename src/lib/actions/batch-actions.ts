@@ -3,6 +3,7 @@
 import prisma from '@/lib/db'
 import { revalidatePath } from 'next/cache'
 import { getAuthContext } from '@/lib/auth/auth-utils'
+import { belongsToFarm } from '@/lib/farm/farm-ownership'
 import { checkWorkerPermissions } from './staff-actions'
 import { revalidateFarmPerformanceCaches } from '@/lib/performance/cache-tags'
 import { checkRateLimit, rateLimitActionError } from '@/lib/performance/rate-limit'
@@ -21,6 +22,9 @@ export async function createBatch(data: {
 
   const hasEditAccess = await checkWorkerPermissions('batches', 'edit')
   if (!hasEditAccess) return { success: false, error: 'Unauthorized: Missing Edit Batches Permission' }
+  if (!(await belongsToFarm(prisma, 'house', activeFarmId, data.houseId))) {
+    return { success: false, error: 'House not found' }
+  }
 
   const limitResult = await checkRateLimit({ policy: 'production.write', scope: 'createBatchLegacy', farmId: activeFarmId, userId })
   if (!limitResult.ok) return rateLimitActionError(limitResult)
@@ -65,6 +69,9 @@ export async function updateBatch(id: string, data: {
 
   const hasEditAccess = await checkWorkerPermissions('batches', 'edit')
   if (!hasEditAccess) return { success: false, error: 'Unauthorized: Missing Edit Batches Permission' }
+  if (!(await belongsToFarm(prisma, 'house', activeFarmId, data.houseId))) {
+    return { success: false, error: 'House not found' }
+  }
 
   const limitResult = await checkRateLimit({ policy: 'production.write', scope: 'updateBatch', farmId: activeFarmId, userId })
   if (!limitResult.ok) return rateLimitActionError(limitResult)

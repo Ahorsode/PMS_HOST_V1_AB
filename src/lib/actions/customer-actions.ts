@@ -3,6 +3,7 @@
 import prisma from '@/lib/db'
 import { revalidatePath, unstable_cache } from 'next/cache'
 import { getAuthContext } from '@/lib/auth/auth-utils'
+import { checkWorkerPermissions } from './staff-actions'
 import { checkRateLimit, rateLimitActionError } from '@/lib/performance/rate-limit'
 import { expireTag, farmCacheTags, revalidateFarmPerformanceCaches } from '@/lib/performance/cache-tags'
 
@@ -15,6 +16,10 @@ export async function createCustomer(data: {
 }) {
   const { userId, activeFarmId } = await getAuthContext()
   if (!activeFarmId) throw new Error('No active farm selected')
+
+  // From the customers page, or while recording a sale.
+  const hasEditAccess = (await checkWorkerPermissions('customers', 'edit')) || (await checkWorkerPermissions('sales', 'edit'))
+  if (!hasEditAccess) return { success: false, error: 'Unauthorized: Missing Edit Customers Permission' }
 
   const limitResult = await checkRateLimit({ policy: 'sales.write', scope: 'createCustomer', farmId: activeFarmId, userId })
   if (!limitResult.ok) return rateLimitActionError(limitResult)

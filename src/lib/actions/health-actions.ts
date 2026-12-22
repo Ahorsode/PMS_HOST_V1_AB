@@ -551,6 +551,9 @@ export async function updateHealthScheduleStatus(data: {
   const { userId, activeFarmId } = await getAuthContext();
   if (!activeFarmId) throw new Error("No active farm found");
 
+  const canEdit = await checkWorkerPermissions("health", "edit");
+  if (!canEdit) throw new Error("Unauthorized: missing health edit permission");
+
   const status: HealthStatus = VALID_STATUSES.includes(data.status as HealthStatus)
     ? (data.status as HealthStatus)
     : "PENDING";
@@ -608,6 +611,9 @@ export async function deleteHealthSchedule(data: {
 }) {
   const { userId, activeFarmId } = await getAuthContext();
   if (!activeFarmId) throw new Error("No active farm found");
+
+  const canEdit = await checkWorkerPermissions("health", "edit");
+  if (!canEdit) throw new Error("Unauthorized: missing health edit permission");
 
   return await (prisma as any).$withFarmContext(
     userId,
