@@ -21,7 +21,12 @@ vi.unmock('@prisma/client')
 const session = vi.hoisted(() => vi.fn())
 vi.mock('@/auth', () => ({ auth: session }))
 vi.mock('react', async (original) => ({ ...(await original<object>()), cache: <T,>(fn: T) => fn }))
-vi.mock('@/lib/performance/cache-tags', () => ({ revalidateFarmPerformanceCaches: vi.fn() }))
+vi.mock('@/lib/performance/cache-tags', async (original) => ({
+  ...(await original<object>()),
+  expireTag: vi.fn(),
+  revalidateFarmPerformanceCaches: vi.fn(),
+}))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), unstable_cache: <T,>(fn: T) => fn }))
 vi.mock('@/lib/performance/rate-limit', async (original) => ({
   ...(await original<object>()),
   checkRateLimit: vi.fn(async () => ({ ok: true })),
@@ -36,6 +41,7 @@ import { POST as logout } from '@/app/api/desktop/auth/logout/route'
 import { POST as changePassword } from '@/app/api/desktop/auth/change-password/route'
 import { GET as pull } from '@/app/api/desktop/sync/pull/route'
 import { POST as push } from '@/app/api/desktop/sync/push/route'
+import { MUTATIONS } from '../mutations'
 import { SYNC_TABLES } from '../sync-tables'
 
 type Json = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -517,6 +523,214 @@ describe.skipIf(!url)('desktop sync on Postgres', () => {
       const sent = await post(push, { farmId: farm.id, mutations: [house(randomUUID())] }, token)
       expect([sent.status, sent.body.error.code]).toEqual([402, 'FARM_LOCKED'])
       expect((await get(token, { farmId: farm.id })).status).toBe(200)
+    })
+  })
+
+  describe('every kind of change', () => {
+    const at = '2026-12-21T09:00:00.000Z'
+    const day = '2026-12-21'
+
+    /** A farm with one record of each kind that changes point to. */
+    async function furnished() {
+      const { owner, farm } = await makeFarm()
+      const own = { farmId: farm.id, userId: owner.id }
+      const home = await prisma.house.create({ data: { ...own, name: 'H', capacity: 10 } })
+      const flockRow = await prisma.livestock.create({
+        data: { ...own, houseId: home.id, batchName: 'F', type: 'POULTRY_LAYER', breedType: 'x', arrivalDate: new Date(at), currentCount: 50, initialCount: 60, isolationCount: 5 },
+      })
+      const feed = await prisma.inventory.create({ data: { ...own, itemName: 'Mash', unit: 'bags', category: 'FEED', stockLevel: 40 } })
+      const vaccine = await prisma.inventory.create({ data: { ...own, itemName: 'Lasota', unit: 'dose', category: 'VACCINE', stockLevel: 1, usageType: 'ONE_TIME' } })
+      const recipe = await prisma.feedFormulation.create({ data: { farmId: farm.id, name: 'Mix', type: 'GROWER', stockLevel: 10 } as never })
+      const room = await prisma.isolationRoom.create({ data: { ...own, name: 'R', capacity: 5 } })
+      const egg = await prisma.eggProduction.create({ data: { ...own, batchId: flockRow.id, eggsCollected: 30, eggsRemaining: 30, logDate: new Date(at) } as never })
+      const fed = await prisma.feedingLog.create({ data: { ...own, batchId: flockRow.id, feedTypeId: feed.id, amountConsumed: 1, logDate: new Date(at) } as never })
+      const shot = await prisma.vaccinationSchedule.create({ data: { farmId: farm.id, batchId: flockRow.id, vaccineName: 'Lasota', scheduledDate: new Date(at), usageType: 'ONE_TIME' } })
+      const supplier = await prisma.supplier.create({ data: { farmId: farm.id, name: 'S' } })
+      const customer = await prisma.customer.create({ data: { farmId: farm.id, name: 'C', balanceOwed: 100 } })
+      const expense = await prisma.expense.create({ data: { ...own, amount: 5, category: 'FEED', expenseDate: new Date(at), isDeleted: true } as never })
+      const entry = await prisma.financialTransaction.create({ data: { ...own, type: 'REVENUE', category: 'x', amount: 5, paymentStatus: 'UNPAID', paymentMethod: 'CASH', transactionDate: new Date(at) } as never })
+      const order = await prisma.order.create({ data: { ...own, customerId: customer.id, totalAmount: 50, status: 'PENDING', paymentMethod: 'CREDIT' } as never })
+      return {
+        owner, farm,
+        ids: { house: home.id, flock: flockRow.id, feed: feed.id, vaccine: vaccine.id, recipe: recipe.id, room: room.id, egg: egg.id, fed: fed.id, shot: shot.id, supplier: supplier.id, customer: customer.id, expense: expense.id, entry: entry.id, order: order.id },
+      }
+    }
+
+    const eggCounts = { eggsCollected: 10, unusableCount: 0, isSorted: false, smallCount: 0, mediumCount: 0, largeCount: 0, logDate: day }
+    const line = (more: object) => ({ id: randomUUID(), description: 'x', quantity: '1', unitPrice: '5', eggQuantityUnit: 'egg', lineDiscountAmount: '0', lineDiscountType: 'flat', ...more })
+    const sale = (more: object) => ({ id: randomUUID(), auditId: randomUUID(), discountAmount: '0', totalCashReceived: '5', paymentMethod: 'CASH', items: [line({})], at, ...more })
+    const entryArgs = (more: object) => ({ id: randomUUID(), type: 'REVENUE', category: 'x', amount: '5', paymentStatus: 'PAID', paymentMethod: 'CASH', auditId: randomUUID(), at, ...more })
+    const item = (more: object) => ({ itemName: 'Taken', stockLevel: '1', unit: 'bags', at, ...more })
+    const gone = { reason: 'Taking it over', deleteLogId: randomUUID() }
+
+    /** Each way a change can name a record, aimed at the records of `t`. */
+    const pointingAt = (t: Record<string, string>): [string, object][] => [
+      ['house.update', { id: t.house, name: 'x', capacity: 1 }],
+      ['house.delete', { id: t.house }],
+      ['flock.create', { id: randomUUID(), houseId: t.house, batchName: 'xx', type: 'POULTRY_LAYER', breedType: 'x', initialCount: 1, arrivalDate: day }],
+      ['flock.update', { id: t.flock, houseId: t.house, batchName: 'xx', type: 'POULTRY_LAYER', breedType: 'x', initialCount: 1, arrivalDate: day, status: 'active', growthTargetOverride: '' }],
+      ['flock.delete', { id: t.flock, ...gone }],
+      ['flock.restore', { id: t.flock }],
+      ['health_event.log', { id: randomUUID(), batchId: t.flock, type: 'DEAD', count: 1, category: 'x', subCategory: 'x', reason: '', at }],
+      ['isolation.return', { batchId: t.flock, count: 1 }],
+      ['isolation.death', { id: randomUUID(), batchId: t.flock, count: 1, at }],
+      ['weight.log', { id: randomUUID(), batchId: t.flock, averageWeight: '1', logDate: day }],
+      ['egg_production.create', { id: randomUUID(), batchId: t.flock, newCategoryId: randomUUID(), newInventoryId: randomUUID(), ...eggCounts }],
+      ['egg_production.update', { id: t.egg, ...eggCounts }],
+      ['egg_production.delete', { id: t.egg, ...gone }],
+      ['egg_production.restore', { id: t.egg }],
+      ['feed_formulation.create', { id: randomUUID(), name: 'x', type: 'GROWER', ingredients: [{ id: randomUUID(), inventoryId: t.feed, quantity: '1' }] }],
+      ['feeding.create', { id: randomUUID(), batchId: t.flock, feedTypeId: t.feed, amountConsumed: '1', logDate: day }],
+      ['feeding.create', { id: randomUUID(), batchId: t.flock, formulationId: t.recipe, amountConsumed: '1', logDate: day }],
+      ['feeding.update', { id: t.fed, feedTypeId: t.feed, amountConsumed: '9' }],
+      ['feeding.delete', { id: t.fed, ...gone }],
+      ['feeding.restore', { id: t.fed }],
+      ['inventory.create', { id: randomUUID(), ...item({ supplierId: t.supplier, costPerUnit: '9', paymentPlan: 'none' }) }],
+      ['inventory.update', { id: t.feed, expenseId: randomUUID(), ...item({}) }],
+      ['inventory.delete', { id: t.feed, ...gone }],
+      ['inventory.restore', { id: t.feed }],
+      ['inventory.reorder_level', { id: t.feed, reorderLevel: '1' }],
+      ['health_schedule.create', { entries: [{ id: randomUUID(), type: 'VACCINATION', batchId: t.flock, name: 'x', isNewItem: false, newInventoryId: randomUUID(), scheduledDate: day, status: 'PENDING', usageType: 'ONE_TIME' }] }],
+      ['health_schedule.status', { type: 'VACCINATION', id: t.shot, status: 'COMPLETED' }],
+      ['health_item.cost', { inventoryId: t.vaccine, costPerUnit: '3', expenseId: randomUUID(), at }],
+      ['expense.create', { id: randomUUID(), amount: '5', category: 'FEED', supplierId: t.supplier, at }],
+      ['expense.create', { id: randomUUID(), amount: '5', category: 'FEED', allocationMode: 'PERCENTAGE', allocations: [{ batchId: t.flock, percentage: '100' }], allocationIds: [randomUUID()], at }],
+      ['expense.restore', { id: t.expense }],
+      ['financial_transaction.create', entryArgs({ allocationMode: 'AMOUNT', allocations: [{ batchId: t.flock, amount: '5' }] })],
+      ['financial_transaction.settle', { id: t.entry, auditId: randomUUID(), at }],
+      ['financial_transaction.delete', { id: t.entry, auditId: randomUUID(), ...gone }],
+      ['batch.financials', { id: t.flock, actualCost: '5', carriageInward: '0', otherExpenses: [], expenseIds: [randomUUID()] }],
+      ['order.create', sale({ customerId: t.customer })],
+      ['order.create', sale({ items: [line({ inventoryId: t.feed })] })],
+      ['order.create', sale({ items: [line({ livestockId: t.flock })] })],
+      ['order.create', sale({ items: [line({ eggBatchId: t.flock, eggAllocationMode: 'batch' })] })],
+      ['order.status', { id: t.order, status: 'COMPLETED' }],
+      ['order.restore', { id: t.order }],
+      ['payment.record', { customerId: t.customer, amount: '10', at }],
+    ]
+    /** Changes that name no record but the farm or the person. */
+    const plain: [string, object][] = [
+      ['house.create', { id: randomUUID(), name: 'x', capacity: 1 }],
+      ['isolation_room.create', { id: randomUUID(), name: 'x', capacity: 1 }],
+      ['health_item.register', { id: randomUUID(), type: 'VACCINATION', name: 'New', usageType: 'ONE_TIME' }],
+      ['health_schedule.delete', { type: 'VACCINATION', id: 'x' }],
+      ['health_stock_expense.repair', { at }],
+      ['customer.create', { id: randomUUID(), name: 'x', phone: '', email: '', address: '', balanceOwed: '0' }],
+      ['supplier.create', { id: randomUUID(), name: 'x', phone: '', email: '', address: '', balanceOwed: '0' }],
+      ['farm.update', { name: 'x', location: '', capacity: 1 }],
+      ['farm.country', { country: 'NG', settingsId: randomUUID() }],
+      ['farm_settings.update', { settingsId: randomUUID(), eggRecordReminderTime: '10:00' }],
+      ['sales_settings.update', { settingsId: randomUUID(), allowBatchOverride: true, allowWorkerDiscounts: true, defaultDiscountType: 'flat' }],
+      ['profile.update', { firstname: 'x', middleName: '', surname: 'y' }],
+    ]
+    const send = async (token: string, farmId: string, changes: [string, object][]) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { body } = await post(push, { farmId, mutations: changes.map(([name, args]) => change(name, args)) }, token)
+      expect(body.stopped).toBeUndefined()
+      return changes.map(([name], i) => [name, body.results[i].status, body.results[i].error?.code, body.results[i].error?.message] as const)
+    }
+    const everything = async (token: string, farmId: string) =>
+      JSON.stringify((await pullAll(token, farmId)).changes.filter((c) => c.table !== 'sync_mutations'))
+
+    it('is known to the server, and tried below', () => {
+      const tried = new Set([...pointingAt({}), ...plain].map(([name]) => name))
+      expect([...tried].sort()).toEqual(Object.keys(MUTATIONS).sort())
+    })
+
+    it('never touches another farm, whichever record it names', async () => {
+      const victim = await furnished()
+      const attacker = await furnished()
+      const watching = await signIn(victim.owner.email)
+      const before = await everything(watching.token, victim.farm.id)
+      const { token } = await signIn(attacker.owner.email)
+      const answers = await send(token, attacker.farm.id, pointingAt(victim.ids))
+      expect(answers.filter(([, status]) => status !== 'rejected')).toEqual([])
+      expect(await everything(watching.token, victim.farm.id)).toBe(before)
+      // Aimed at their own farm the same changes are fine, so it was the farm that stopped them.
+      const own = await send(token, attacker.farm.id, pointingAt(attacker.ids).filter(([name]) => name === 'weight.log' || name === 'egg_production.update'))
+      expect(own.map(([, status]) => status)).toEqual(['applied', 'applied'])
+    })
+
+    it('needs the same rights as on the website', async () => {
+      const { farm, ids } = await furnished()
+      const worker = await addWorker(farm.id, { canViewEggs: true })
+      const { token } = await signIn(worker.email)
+      const answers = await send(token, farm.id, [...pointingAt(ids), ...plain])
+      const allowed = answers.filter(([, status]) => status === 'applied').map(([name]) => name)
+      // Exactly what the website's actions allow this person.
+      expect([...new Set(allowed)].sort()).toEqual([
+        'customer.create', 'feed_formulation.create', 'feeding.create', 'feeding.delete', 'feeding.restore', 'feeding.update',
+        'health_schedule.delete', 'health_schedule.status', 'health_stock_expense.repair', 'order.create', 'order.status', 'profile.update', 'weight.log',
+      ])
+      expect(await prisma.expense.count({ where: { farmId: farm.id, isDeleted: false } })).toBe(0)
+    })
+
+    it('refuses what belongs in the trash, and takes deleting twice as done', async () => {
+      const { owner, farm, ids } = await furnished()
+      const { token } = await signIn(owner.email)
+      const remove: [string, object] = ['flock.delete', { id: ids.flock, ...gone, deleteLogId: randomUUID() }]
+      const egg: [string, object] = ['egg_production.delete', { id: ids.egg, ...gone, deleteLogId: randomUUID() }]
+      const answers = await send(token, farm.id, [
+        egg,
+        ['egg_production.delete', { id: ids.egg, ...gone, deleteLogId: randomUUID() }],
+        ['egg_production.update', { id: ids.egg, ...eggCounts }],
+        remove,
+        ['weight.log', { id: randomUUID(), batchId: ids.flock, averageWeight: '1', logDate: day }],
+      ])
+      expect(answers.map(([, status, , message]) => message ?? status)).toEqual([
+        'applied',
+        'applied',
+        'The egg collection was deleted on another device',
+        'applied',
+        'The flock was deleted on another device',
+      ])
+      expect(await prisma.deleteLog.count({ where: { farmId: farm.id, tableName: 'egg_production' } })).toBe(1)
+    })
+
+    it('leaves nothing behind when it is refused half way', async () => {
+      const { owner, farm, ids } = await furnished()
+      const { token } = await signIn(owner.email)
+      const before = await everything(token, farm.id)
+      const answers = await send(token, farm.id, [
+        // The second ingredient is short: the first must not stay taken.
+        ['feed_formulation.create', { id: randomUUID(), name: 'x', type: 'GROWER', ingredients: [{ id: randomUUID(), inventoryId: ids.vaccine, quantity: '1' }, { id: randomUUID(), inventoryId: ids.feed, quantity: '4000' }] }],
+        ['payment.record', { customerId: ids.customer, amount: '10', orderId: ids.order, at: 'x'.repeat(41) }],
+        ['payment.record', { customerId: ids.customer, amount: '5000', at }],
+      ])
+      expect(answers.map(([, , , message]) => message)).toEqual([
+        'Insufficient stock for Mash (40 available)',
+        expect.stringMatching(/^at: /),
+        'Payment amount exceeds customer balance',
+      ])
+      expect(await everything(token, farm.id)).toBe(before)
+    })
+
+    it('sells same-day eggs in the order they were entered, whichever row was touched last', async () => {
+      const { owner, farm, ids } = await furnished()
+      await prisma.eggProduction.deleteMany({ where: { farmId: farm.id } })
+      const { token } = await signIn(owner.email)
+      const stock = randomUUID()
+      const made = Array.from({ length: 4 }, () => randomUUID())
+      const collect = (key: string): [string, object] => ['egg_production.create', { id: key, batchId: ids.flock, newCategoryId: randomUUID(), newInventoryId: stock, ...eggCounts }]
+      await send(token, farm.id, made.map(collect))
+      // Postgres moves an updated row to the end of the table.
+      for (const key of [made[0], made[1], made[0]]) await prisma.$executeRaw`UPDATE egg_production SET "qualityGrade" = 'A' WHERE id = ${key}`
+      const answers = await send(token, farm.id, [['order.create', sale({ totalCashReceived: '15', items: [line({ inventoryId: stock, quantity: '15', unitPrice: '1' })] })]])
+      expect(answers[0][1]).toBe('applied')
+      const left = await prisma.eggProduction.findMany({ where: { farmId: farm.id }, select: { id: true, eggsRemaining: true } })
+      expect(made.map((key) => left.find((l) => l.id === key)!.eggsRemaining)).toEqual([0, 5, 10, 10])
+    })
+
+    it('ignores fields that are not part of the change', async () => {
+      const { owner, farm } = await furnished()
+      const { token } = await signIn(owner.email)
+      const customerId = randomUUID()
+      await send(token, farm.id, [
+        ['profile.update', { firstname: 'Ama', middleName: '', surname: 'O', newPassword: 'Taken-over-99', role: 'OWNER' }],
+        ['customer.create', { id: customerId, name: 'x', phone: '', email: '', address: '', balanceOwed: '0', farmId: 'other', createdAt: '2000-01-01' }],
+      ])
+      await signIn(owner.email)
+      expect((await prisma.customer.findUnique({ where: { id: customerId } }))?.farmId).toBe(farm.id)
     })
   })
 })

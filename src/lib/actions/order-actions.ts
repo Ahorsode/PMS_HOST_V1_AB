@@ -1,6 +1,6 @@
 'use server'
 
-import prisma from '@/lib/db'
+import prisma from '@/lib/db-scoped'
 import { getFarmCurrency } from '@/lib/farm/farm-currency'
 import { formatMoneyCode } from '@/lib/utils'
 import { revalidatePath } from 'next/cache'
@@ -637,7 +637,7 @@ export async function updateOrderStatus(id: string, status: string) {
               let qtyToRestore = item.quantity
               const productions = await tx.eggProduction.findMany({
                 where: { farmId: activeFarmId },
-                orderBy: { logDate: 'desc' }
+                orderBy: [{ logDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }]
               })
               for (const prod of productions) {
                 if (qtyToRestore <= 0) break

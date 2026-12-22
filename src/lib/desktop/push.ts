@@ -6,6 +6,8 @@ import { MUTATIONS } from './mutations'
 import type { FarmContext } from './session'
 
 export const MAX_PUSH = 200
+/** A backlog is answered in parts, well before the request itself would be cut off. */
+const TIME_BUDGET_MS = 35_000
 
 export const PushBody = z.object({
   farmId: z.string().min(1).max(64),
@@ -50,6 +52,14 @@ function rejectionFor(error: unknown): Rejection | null {
       case 'P2020':
         return { code: 'INVALID', message: 'A value is too long or too large' }
     }
+    // Everything else about the data itself. Busy, timed out or conflicting (P1xxx and these) is worth another try.
+    if (/^P2/.test(error.code) && !['P2024', 'P2028', 'P2034', 'P2037'].includes(error.code)) {
+      return { code: 'INVALID', message: 'The database refused a value' }
+    }
+  }
+  if (error instanceof Prisma.PrismaClientValidationError) {
+    console.error('[desktop-sync] a change did not fit the database', error)
+    return { code: 'INVALID', message: 'The website could not read this change' }
   }
   // Postgres refusals Prisma has no code for, e.g. 23001 for a record in use (Postgres 18 on).
   if (error instanceof Prisma.PrismaClientUnknownRequestError) {
@@ -108,7 +118,10 @@ async function storedResult(who: FarmContext, mutationId: string): Promise<Mutat
 /** Applies a desktop's waiting changes in order. A refused one does not stop the rest; a failing server does. */
 export async function pushMutations(who: FarmContext, deviceId: string, mutations: PushedMutation[]): Promise<PushResult> {
   const results: MutationResult[] = []
+  const started = Date.now()
   for (const m of mutations) {
+    // The desktop sends the rest next.
+    if (results.length > 0 && Date.now() - started > TIME_BUDGET_MS) break
     if (!Object.hasOwn(MUTATIONS, m.name)) {
       return { results, stopped: { mutationId: m.mutationId, code: 'UNSUPPORTED', message: `The server cannot take "${m.name}" yet` } }
     }

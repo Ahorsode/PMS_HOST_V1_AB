@@ -73,7 +73,9 @@ export async function deductEggFifoWithAllocations(
       ...activeLayerBatchFilter(options?.batchId),
       ...(options?.categoryId ? { categoryId: options.categoryId } : {}),
     },
-    orderBy: { logDate: 'asc' },
+    // Same-day collections in the order they were entered; without that the
+    // database picks, and which flock is credited with the sale is left to chance.
+    orderBy: [{ logDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
     select: { id: true, batchId: true, eggsRemaining: true },
   })
 

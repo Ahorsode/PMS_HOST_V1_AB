@@ -4,6 +4,7 @@ import prisma from '@/lib/db'
 import { buildPhoneLookupCandidates } from '@/lib/auth/phone-auth'
 import { isStaffMemberLocked } from '@/lib/billing/subscription-utils'
 import { assertNotInMaintenance } from '@/lib/settings/maintenance'
+import { desktopScope } from '@/lib/desktop/action-scope'
 
 export {
   buildPhoneLookupCandidates,
@@ -104,7 +105,7 @@ export async function completeGoogleSignIn(userId: string) {
  */
 export const getSession = cache(() => auth())
 
-export const getAuthContext = cache(async () => {
+const getSessionContext = cache(async () => {
   const session = await getSession()
   if (!session?.user?.id) {
     throw new Error('Unauthorized')
@@ -144,6 +145,14 @@ export const getAuthContext = cache(async () => {
 
   return resolveFarmRole(userId, data, candidateFarmId, sessionUser.role)
 })
+
+/**
+ * Who is asking, on which farm and with what rights: from the web session, or
+ * from the desktop whose change is being applied.
+ */
+export async function getAuthContext(): ReturnType<typeof getSessionContext> {
+  return desktopScope()?.who ?? getSessionContext()
+}
 
 /** A user with what decides their role on each farm. */
 export function loadFarmUser(userId: string) {

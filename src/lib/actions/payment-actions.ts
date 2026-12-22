@@ -1,6 +1,6 @@
 'use server'
 
-import prisma from '@/lib/db'
+import prisma from '@/lib/db-scoped'
 import { revalidateFarmPerformanceCaches } from '@/lib/performance/cache-tags'
 import { revalidatePath } from 'next/cache'
 import { getAuthContext } from '@/lib/auth/auth-utils'

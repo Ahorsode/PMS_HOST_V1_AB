@@ -1,6 +1,6 @@
 "use server";
 
-import prisma from "@/lib/db";
+import prisma from "@/lib/db-scoped";
 import { revalidatePath } from "next/cache";
 import { getAuthContext } from "@/lib/auth/auth-utils";
 import { checkWorkerPermissions } from "@/lib/actions/staff-actions";

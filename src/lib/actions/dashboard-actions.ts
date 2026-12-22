@@ -1,7 +1,7 @@
 'use server'
 
 import { canManageHouses, createHouseRecord } from '@/lib/services/houses'
-import prisma from '@/lib/db'
+import prisma from '@/lib/db-scoped'
 import { revalidatePath, unstable_cache } from 'next/cache'
 import { getAuthContext } from '@/lib/auth/auth-utils'
 import bcrypt from 'bcryptjs'

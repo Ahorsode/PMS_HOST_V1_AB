@@ -55,8 +55,14 @@ Google client or setting is needed.
   `sync_mutations`, only for the computer that sent it), written in the transaction that applied the change: a desktop
   that pulls it knows it has the effects too. `stopped`
   means the remaining ones were not tried: `UNSUPPORTED` (the server does not know that change yet) or `RETRY`.
-- **Same code as the web.** Pushed changes run the functions in `src/lib/services`, which the web's own actions
-  call too. So far: houses and flocks. Add the others there, then list them in `src/lib/desktop/mutations.ts`.
+- **Same code as the web.** All 49 kinds of change are in `src/lib/desktop/mutations.ts`. Houses and flocks call
+  `src/lib/services`, as the web's actions do. The rest run the web's own server action inside a scope
+  (`src/lib/desktop/action-scope.ts`): there `getAuthContext()` is the desktop's person, `@/lib/db-scoped` is one shared
+  transaction, and new records get the ids the desktop gave them. So a change to an action applies to both.
+- **An action used by the desktop** must import the database from `@/lib/db-scoped`, not `@/lib/db`, and must not write any
+  other way (`createExpense` skips its Supabase client in a scope). `actionTime()` is when the change was made.
+- **Ownership comes first.** Before an action runs, every record the change names is looked up on the person's farm.
+- **A large backlog** is answered in parts: a push stops after 35 seconds and the desktop sends the rest.
 - **Rebuilding the database from a dump** restarts transaction ids. The first pull notices, resets the clock and
   every desktop loads its farm again. `SELECT reset_sync_clock()` does the same by hand.
 
@@ -64,6 +70,11 @@ Google client or setting is needed.
 
 Add it to `sync-tables.ts` and to the desktop's schema. A new table also needs the trigger and a one-time listing
 of its records, as in the migration.
+
+## A new kind of change
+
+Add it to `MUTATIONS` with a schema of exactly the fields the desktop sends, and to `pointingAt` or `plain` in
+`sync.db.test.ts`, which fail until every kind is tried against another farm and by staff without rights.
 
 ## Tests
 
