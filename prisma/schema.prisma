@@ -40,6 +40,7 @@ model User {
   financialTransactions FinancialTransaction[]
   issuedLicenses        IssuedLicense[]
   deviceRefreshTokens   DeviceRefreshToken[]
+  desktopSignInCodes    DesktopSignInCode[]
   insertLogs            InsertLog[]
   inventory             Inventory[]
   mortalities           HealthMortality[]
@@ -1360,4 +1361,17 @@ model DeviceRefreshToken {
   @@index([deviceId])
   @@index([userId])
   @@map("device_refresh_tokens")
+}
+
+/// One-time codes for signing in to the desktop app through the browser.
+model DesktopSignInCode {
+  codeHash  String    @id @map("code_hash")
+  userId    String    @map("user_id")
+  challenge String
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("desktop_sign_in_codes")
 }

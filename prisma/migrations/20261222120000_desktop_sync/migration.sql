@@ -80,12 +80,30 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
 
+-- Signing in through the browser: the website gives a code that works once, for
+-- two minutes, and only for the computer that asked (PKCE).
+CREATE TABLE IF NOT EXISTS public.desktop_sign_in_codes (
+  "code_hash"  TEXT NOT NULL,
+  "user_id"    TEXT NOT NULL,
+  "challenge"  TEXT NOT NULL,
+  "expires_at" TIMESTAMP(3) NOT NULL,
+  "used_at"    TIMESTAMP(3),
+  CONSTRAINT "desktop_sign_in_codes_pkey" PRIMARY KEY ("code_hash")
+);
+CREATE INDEX IF NOT EXISTS "desktop_sign_in_codes_user_id_idx" ON public.desktop_sign_in_codes ("user_id");
+DO $$ BEGIN
+  ALTER TABLE public.desktop_sign_in_codes ADD CONSTRAINT "desktop_sign_in_codes_user_id_fkey"
+    FOREIGN KEY ("user_id") REFERENCES public.users ("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
 -- Server only. The web connects as the owner, which row security does not limit;
 -- the Supabase client roles get nothing.
 ALTER TABLE public.sync_changes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.sync_meta ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.sync_mutations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.device_refresh_tokens ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.desktop_sign_in_codes ENABLE ROW LEVEL SECURITY;
 
 -- Notes one change. Arguments: the farm id column; or, for a table without
 -- one, its parent's key column, the parent table and the parent's farm column.
@@ -99,6 +117,7 @@ AS $$
 DECLARE
   v_row  JSONB;
   v_farm TEXT;
+  v_id   TEXT;
 BEGIN
   IF TG_OP = 'DELETE' THEN
     v_row := to_jsonb(OLD);
@@ -109,6 +128,7 @@ BEGIN
     END IF;
   END IF;
 
+  v_id := coalesce(v_row ->> 'id', v_row ->> 'mutation_id');
   IF TG_NARGS = 1 THEN
     v_farm := v_row ->> TG_ARGV[0];
   ELSE
@@ -118,7 +138,7 @@ BEGIN
   -- A parent deleted in the same statement is already gone; the log still knows the farm.
   IF v_farm IS NULL THEN
     SELECT c.farm_id INTO v_farm FROM public.sync_changes c
-    WHERE c.table_name = TG_TABLE_NAME AND c.row_id = v_row ->> 'id';
+    WHERE c.table_name = TG_TABLE_NAME AND c.row_id = v_id;
   END IF;
   IF v_farm IS NULL THEN
     RETURN NULL;
@@ -127,7 +147,7 @@ BEGIN
   INSERT INTO public.sync_changes AS c (table_name, row_id, farm_id, sync_xid, sync_version, deleted_at)
   VALUES (
     TG_TABLE_NAME,
-    v_row ->> 'id',
+    v_id,
     v_farm,
     pg_current_xact_id()::text::bigint,
     nextval('public.sync_version_seq'),
@@ -234,6 +254,13 @@ BEGIN
   END LOOP;
 END $$;
 
+-- A pushed change is logged in the transaction that applies it, so a desktop
+-- gets the confirmation together with the change's effects, never before them.
+DROP TRIGGER IF EXISTS record_sync_change ON public.sync_mutations;
+CREATE TRIGGER record_sync_change
+AFTER INSERT ON public.sync_mutations
+FOR EACH ROW EXECUTE FUNCTION public.record_sync_change('farm_id');
+
 DROP TRIGGER IF EXISTS record_sync_person ON public.users;
 CREATE TRIGGER record_sync_person
 AFTER UPDATE OF firstname, surname, middle_name, name, email, phone_number, role ON public.users
@@ -248,7 +275,7 @@ DECLARE
 BEGIN
   FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
-      EXECUTE format('REVOKE ALL ON public.sync_changes, public.sync_meta, public.sync_mutations, public.device_refresh_tokens FROM %I', r);
+      EXECUTE format('REVOKE ALL ON public.sync_changes, public.sync_meta, public.sync_mutations, public.device_refresh_tokens, public.desktop_sign_in_codes FROM %I', r);
       EXECUTE format('REVOKE ALL ON SEQUENCE public.sync_version_seq FROM %I', r);
       EXECUTE format('REVOKE ALL ON FUNCTION public.record_sync_change(), public.record_sync_person(), public.reset_sync_clock() FROM %I', r);
     END IF;

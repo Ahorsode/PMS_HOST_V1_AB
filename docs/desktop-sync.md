@@ -13,7 +13,7 @@ records with this app. The desktop works from its own database and talks only to
 3. Build the matching public key into the desktop app:
    `openssl pkey -inform DER -in key.der -pubout -outform DER | base64 -w0`
 
-To undo: drop the `record_sync_change` triggers and `record_sync_person`, then the four new tables. The records
+To undo: drop the `record_sync_change` triggers and `record_sync_person`, then the five new tables. The records
 themselves are never touched.
 
 ## Endpoints
@@ -24,11 +24,22 @@ themselves are never touched.
 | `POST auth/login` | Email or phone, password (or invite code) and hardware id → access token (15 min), refresh token (30 days), farms with role, permissions and a signed licence each |
 | `POST auth/refresh` | New tokens for a refresh token; refused after a password change or for a switched-off computer |
 | `POST auth/logout` | Ends the sign-in |
+| `POST auth/exchange` | Ends a sign-in through the browser: the one-time code and its secret → the same answer as `login` |
 | `POST auth/change-password` | First sign-in with an invite code |
 | `GET sync/bootstrap`, `GET sync/pull` | `?farmId&cursor&limit` → `{ changes, nextCursor, hasMore, reset }` |
 | `POST sync/push` | `{ farmId, mutations: [{ mutationId, name, args, clientCreatedAt }] }` → a result for each |
 
 Failures are `{ error: { code, message } }`. The codes are in `src/lib/desktop/http.ts`.
+
+## Continue with Google
+
+The app opens `/connect-computer` in the person's own browser. They sign in with Google as on the website and choose
+Connect; the browser then takes a one-time code to the app, which listens on `127.0.0.1` while it waits. No other
+Google client or setting is needed.
+
+- The code works once, for two minutes, and only together with the secret (PKCE) of the app that asked.
+- The address it goes to is always the person's own computer; a link cannot choose another.
+- Nothing is connected without the click, so a link from someone else does no harm by itself.
 
 ## Rules worth knowing
 
@@ -40,7 +51,9 @@ Failures are `{ error: { code, message } }`. The codes are in `src/lib/desktop/h
 - **What is sent.** Only the tables and columns in `src/lib/desktop/sync-tables.ts`, filtered by the person's
   current permissions. When those change, the cursor no longer matches and the answer says `reset: true`: the
   desktop drops its synced rows and takes the farm from the start.
-- **Pushes.** `mutationId` makes a push safe to repeat. A refused change is recorded and the rest go on. `stopped`
+- **Pushes.** `mutationId` makes a push safe to repeat. A refused change is recorded and the rest go on. Each outcome is also in the change log (table
+  `sync_mutations`, only for the computer that sent it), written in the transaction that applied the change: a desktop
+  that pulls it knows it has the effects too. `stopped`
   means the remaining ones were not tried: `UNSUPPORTED` (the server does not know that change yet) or `RETRY`.
 - **Same code as the web.** Pushed changes run the functions in `src/lib/services`, which the web's own actions
   call too. So far: houses and flocks. Add the others there, then list them in `src/lib/desktop/mutations.ts`.

@@ -1,8 +1,7 @@
 import { z } from 'zod'
-import { recordUserSession } from '@/lib/auth/auth-utils'
 import { loginWithPassword } from '@/lib/auth/password-login'
 import { DesktopApiError, desktopRoute, json, readBody } from '@/lib/desktop/http'
-import { accessibleFarms, bindDevice, describeAccount, issueTokens } from '@/lib/desktop/session'
+import { openDesktopSession } from '@/lib/desktop/session'
 import { getRateLimitIp } from '@/lib/performance/rate-limit'
 
 const Body = z.object({
@@ -25,13 +24,5 @@ export const POST = desktopRoute(async (req) => {
     throw new DesktopApiError(401, 'INVALID_CREDENTIALS', 'The email, phone number or password is not right')
   }
 
-  const farms = await accessibleFarms(login.user.id)
-  if (farms.length === 0) {
-    throw new DesktopApiError(403, 'NO_FARM', 'There is no farm you can open. Set one up on the website, or ask the owner about your access.')
-  }
-  const device = await bindDevice({ ...body, userId: login.user.id, farmIds: farms.map((f) => f.farmId) })
-  const account = await describeAccount(login.user.id, device, farms)
-  const tokens = await issueTokens(login.user, device.id)
-  await recordUserSession(login.user.id, 'Desktop')
-  return json({ ...tokens, ...account })
+  return json(await openDesktopSession(login.user, body))
 })

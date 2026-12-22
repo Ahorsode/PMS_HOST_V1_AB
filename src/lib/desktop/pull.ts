@@ -20,6 +20,8 @@ export type PullResult = {
 }
 
 type Position = { xid: bigint; version: bigint }
+/** Confirmations of pushed changes travel in the change log too. */
+const OUTCOMES = 'sync_mutations'
 const START: Position = { xid: BigInt(0), version: BigInt(0) }
 
 /**
@@ -83,12 +85,22 @@ async function loadPeople(tx: DbTransactionClient, who: FarmContext, ids: string
   })
 }
 
+/** What became of the changes this computer pushed; other computers' are not its business. */
+async function loadOutcomes(tx: DbTransactionClient, deviceId: string, ids: string[]): Promise<Map<string, Row>> {
+  if (ids.length === 0) return new Map()
+  const outcomes = await tx.syncMutation.findMany({
+    where: { mutationId: { in: ids }, deviceId },
+    select: { mutationId: true, status: true, resultJson: true },
+  })
+  return new Map(outcomes.map((o) => [o.mutationId, { id: o.mutationId, status: o.status, error: o.resultJson }]))
+}
+
 /**
  * The next page of changes on a farm, oldest first. Everything is read from one
  * snapshot, and only from transactions older than any still running, so a
  * change that is saved late is never skipped.
  */
-export async function pullChanges(who: FarmContext, cursor: string | null, limit = DEFAULT_PULL_LIMIT): Promise<PullResult> {
+export async function pullChanges(who: FarmContext, deviceId: string, cursor: string | null, limit = DEFAULT_PULL_LIMIT): Promise<PullResult> {
   const pageSize = Math.min(Math.max(1, limit), MAX_PULL_LIMIT)
   await healClock(who.farmId)
 
@@ -106,7 +118,7 @@ export async function pullChanges(who: FarmContext, cursor: string | null, limit
         WHERE farm_id = ${who.farmId}
           AND (sync_xid, sync_version) > (${at.xid}, ${at.version})
           AND sync_xid < pg_snapshot_xmin(pg_current_snapshot())::text::bigint
-          AND table_name IN (${Prisma.join(readableTables(who))})
+          AND table_name IN (${Prisma.join([...readableTables(who), OUTCOMES])})
         ORDER BY sync_xid, sync_version
         LIMIT ${pageSize + 1}`
       const hasMore = page.length > pageSize
@@ -117,13 +129,17 @@ export async function pullChanges(who: FarmContext, cursor: string | null, limit
         if (!deleted) wanted.set(table_name, [...(wanted.get(table_name) ?? []), row_id])
       }
       const rows = new Map<string, Map<string, Row>>()
-      for (const [name, ids] of wanted) rows.set(name, await loadRows(tx, who, name, ids))
+      for (const [name, ids] of wanted) {
+        rows.set(name, name === OUTCOMES ? await loadOutcomes(tx, deviceId, ids) : await loadRows(tx, who, name, ids))
+      }
 
       const people = [...(rows.get('farms')?.values() ?? []), ...(rows.get('farm_members')?.values() ?? [])].map((r) => r.userId as string)
       const changes = await loadPeople(tx, who, [...new Set(people)])
       for (const { table_name, row_id } of page) {
         const row = rows.get(table_name)?.get(row_id)
-        if (!row) changes.push({ table: table_name, op: 'delete', id: row_id })
+        if (!row) {
+          if (table_name !== OUTCOMES) changes.push({ table: table_name, op: 'delete', id: row_id })
+        }
         else if (table_name !== 'user_permissions' || row.user_id === who.userId || canSeeTeam(who)) {
           changes.push({ table: table_name, op: 'upsert', row })
         }

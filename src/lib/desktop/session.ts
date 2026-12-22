@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'crypto'
 import type { DeviceRegistration } from '@prisma/client'
 import prisma from '@/lib/db'
-import { loadFarmUser, resolveFarmRole } from '@/lib/auth/auth-utils'
+import { loadFarmUser, recordUserSession, resolveFarmRole } from '@/lib/auth/auth-utils'
 import { getFarmAccess } from '@/lib/billing/subscription-utils'
 import { normalizeHardwareFingerprint } from '@/lib/billing/license-token'
 import { ACCESS_TOKEN_SECONDS, createAccessToken, verifyAccessToken } from './access-token'
@@ -55,6 +55,19 @@ export async function bindDevice(input: { userId: string; farmIds: string[]; har
 }
 
 type SessionUser = { id: string; password: string | null; sessionVersion: number; mustChangePassword: boolean }
+
+/** The answer to every way of signing in: this computer bound, tokens, and the account. */
+export async function openDesktopSession(user: SessionUser, computer: { hardwareId: string; deviceName?: string }) {
+  const farms = await accessibleFarms(user.id)
+  if (farms.length === 0) {
+    throw new DesktopApiError(403, 'NO_FARM', 'There is no farm you can open. Set one up on the website, or ask the owner about your access.')
+  }
+  const device = await bindDevice({ ...computer, userId: user.id, farmIds: farms.map((f) => f.farmId) })
+  const account = await describeAccount(user.id, device, farms)
+  const tokens = await issueTokens(user, device.id)
+  await recordUserSession(user.id, 'Desktop')
+  return { ...tokens, ...account }
+}
 
 /** A fresh access token, and a refresh token of which only the hash is kept. */
 export async function issueTokens(user: SessionUser, deviceId: string, from?: { id: string; familyId: string }) {

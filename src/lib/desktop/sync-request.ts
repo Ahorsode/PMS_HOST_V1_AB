@@ -11,7 +11,7 @@ const Query = z.object({
 
 /** One page of changes for `?farmId&cursor&limit`; without a cursor, the farm from the beginning. */
 export async function answerPull(req: Request) {
-  const { userId } = await requireDesktopUser(req)
+  const { userId, device } = await requireDesktopUser(req)
   await limit('desktop.sync', { userId })
   const parsed = Query.safeParse(Object.fromEntries(new URL(req.url).searchParams))
   if (!parsed.success) {
@@ -19,5 +19,5 @@ export async function answerPull(req: Request) {
     throw new DesktopApiError(400, 'INVALID_REQUEST', `${issue.path.join('.')}: ${issue.message}`)
   }
   const who = await requireFarm(userId, parsed.data.farmId)
-  return pullChanges(who, parsed.data.cursor ?? null, parsed.data.limit)
+  return pullChanges(who, device.id, parsed.data.cursor ?? null, parsed.data.limit)
 }

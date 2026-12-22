@@ -3,7 +3,7 @@
 // Desktop sign-in and sync against a real Postgres, because the parts that can
 // lose data live in triggers and transactions. Skipped unless
 // SYNC_TEST_DATABASE_URL names a THROWAWAY database (see docs/desktop-sync.md).
-import { createPublicKey, generateKeyPairSync, randomUUID, verify } from 'crypto'
+import { createHash, createPublicKey, generateKeyPairSync, randomUUID, verify } from 'crypto'
 import bcrypt from 'bcryptjs'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -18,7 +18,9 @@ const keys = vi.hoisted(() => {
 // The shared setup swaps the database for a stand-in; these tests are about the real one.
 vi.unmock('@/lib/db')
 vi.unmock('@prisma/client')
-vi.mock('@/auth', () => ({ auth: vi.fn() }))
+const session = vi.hoisted(() => vi.fn())
+vi.mock('@/auth', () => ({ auth: session }))
+vi.mock('react', async (original) => ({ ...(await original<object>()), cache: <T,>(fn: T) => fn }))
 vi.mock('@/lib/performance/cache-tags', () => ({ revalidateFarmPerformanceCaches: vi.fn() }))
 vi.mock('@/lib/performance/rate-limit', async (original) => ({
   ...(await original<object>()),
@@ -26,6 +28,8 @@ vi.mock('@/lib/performance/rate-limit', async (original) => ({
 }))
 
 import prisma from '@/lib/db'
+import { connectComputer } from '@/app/connect-computer/actions'
+import { POST as exchange } from '@/app/api/desktop/auth/exchange/route'
 import { POST as login } from '@/app/api/desktop/auth/login/route'
 import { POST as refresh } from '@/app/api/desktop/auth/refresh/route'
 import { POST as logout } from '@/app/api/desktop/auth/logout/route'
@@ -154,6 +158,54 @@ describe.skipIf(!url)('desktop sync on Postgres', () => {
       expect((await get(changed.body.accessToken, { farmId: farm.id })).status).toBe(200)
       expect((await post(changePassword, { newPassword: 'Another-one-77' }, token)).status).toBe(401)
       await signIn(worker.email)
+    })
+  })
+
+  describe('signing in through the browser', () => {
+    const verifier = 'v'.repeat(43)
+    const request = { challenge: createHash('sha256').update(verifier).digest('base64url'), state: 'state-state-state', port: 50123, name: 'Office PC' }
+    const connect = async (over: object = {}) => {
+      const answer = await connectComputer({ ...request, ...over })
+      return 'url' in answer ? new URL(answer.url) : answer
+    }
+
+    it('gives the desktop a code that works once, for the secret it was made for', async () => {
+      const { owner, farm } = await makeFarm()
+      // Google accounts have no password of their own.
+      await prisma.user.update({ where: { id: owner.id }, data: { password: null } })
+      session.mockResolvedValue({ user: { id: owner.id } })
+      const url = (await connect()) as URL
+      expect(url.origin).toBe('http://127.0.0.1:50123')
+      expect(url.searchParams.get('state')).toBe('state-state-state')
+      const code = url.searchParams.get('code')!
+      const body = { code, verifier, hardwareId: `PC-${randomUUID()}` }
+      const { status, body: account } = await post(exchange, body)
+      expect(status).toBe(200)
+      expect(account.farms[0].id).toBe(farm.id)
+      expect((await get(account.accessToken, { farmId: farm.id })).status).toBe(200)
+      expect((await post(refresh, { refreshToken: account.refreshToken })).status).toBe(200)
+      expect((await post(exchange, body)).status).toBe(401)
+
+      // Someone who saw the code but not the secret gets nothing, and uses it up.
+      const seen = ((await connect()) as URL).searchParams.get('code')
+      expect((await post(exchange, { ...body, code: seen, verifier: 'x'.repeat(43) })).status).toBe(401)
+      expect((await post(exchange, { ...body, code: seen })).status).toBe(401)
+
+      const late = ((await connect()) as URL).searchParams.get('code')
+      await prisma.desktopSignInCode.updateMany({ where: { userId: owner.id }, data: { expiresAt: new Date(Date.now() - 1000) } })
+      expect((await post(exchange, { ...body, code: late })).status).toBe(401)
+    })
+
+    it('needs someone signed in, and a complete request', async () => {
+      const { owner } = await makeFarm()
+      session.mockResolvedValue(null)
+      expect(await connect()).toEqual({ error: 'Sign in again' })
+      session.mockResolvedValue({ user: { id: owner.id, mustChangePassword: true } })
+      expect(await connect()).toEqual({ error: 'Sign in again' })
+      session.mockResolvedValue({ user: { id: owner.id } })
+      for (const bad of [{ port: 80 }, { port: '50123@evil.example' }, { challenge: 'short' }, { state: 'a&code=x' }]) {
+        expect(await connect(bad)).toEqual({ error: 'This link is not complete. Start again from the app.' })
+      }
     })
   })
 
@@ -364,6 +416,25 @@ describe.skipIf(!url)('desktop sync on Postgres', () => {
       expect(await prisma.house.count({ where: { farmId: farm.id } })).toBe(1)
       const { changes } = await pullAll(token, farm.id)
       expect(changes.filter((c) => c.table === 'batches')).toHaveLength(1)
+    })
+
+    it('confirms a change to the computer that sent it, together with its effects', async () => {
+      const { owner, farm } = await makeFarm()
+      const here = await signIn(owner.email)
+      const elsewhere = await signIn(owner.email)
+      const { cursor } = await pullAll(here.token, farm.id)
+      const id = randomUUID()
+      const good = house(id)
+      const bad = change('house.delete', { id: 'gone' })
+      await post(push, { farmId: farm.id, mutations: [good, bad] }, here.token)
+      const { changes } = await pullAll(here.token, farm.id, cursor)
+      const outcomes = changes.filter((c) => c.table === 'sync_mutations').map((c) => c.row)
+      expect(outcomes).toEqual([
+        { id: good.mutationId, status: 'applied', error: null },
+        { id: bad.mutationId, status: 'rejected', error: { code: 'NOT_FOUND', message: 'The record was deleted on another device' } },
+      ])
+      expect(changes.some((c) => c.table === 'houses' && c.row.id === id)).toBe(true)
+      expect(tablesIn((await pullAll(elsewhere.token, farm.id, cursor)).changes)).toEqual(['houses'])
     })
 
     it('applies once when the same push arrives several times at the same moment', async () => {
