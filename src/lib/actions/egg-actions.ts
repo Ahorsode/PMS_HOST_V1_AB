@@ -3,6 +3,7 @@
 import prisma from '@/lib/db'
 import { revalidatePath } from 'next/cache'
 import { getAuthContext } from '@/lib/auth/auth-utils'
+import { belongsToFarm } from '@/lib/farm/farm-ownership'
 import { checkWorkerPermissions } from './staff-actions'
 import { checkRateLimit, rateLimitActionError } from '@/lib/performance/rate-limit'
 import { revalidateFarmPerformanceCaches } from '@/lib/performance/cache-tags'
@@ -25,6 +26,9 @@ export async function createEggProduction(data: {
 
   const hasEditAccess = await checkWorkerPermissions('eggs', 'edit')
   if (!hasEditAccess) return { success: false, error: 'Unauthorized: Missing Egg Production Permission' }
+  if (!(await belongsToFarm(prisma, 'livestock', activeFarmId, data.batchId))) {
+    return { success: false, error: 'Batch not found' }
+  }
 
   const limitResult = await checkRateLimit({
     policy: 'production.write',
