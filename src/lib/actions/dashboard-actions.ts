@@ -4,6 +4,7 @@ import prisma from '@/lib/db'
 import { revalidatePath, unstable_cache } from 'next/cache'
 import { getAuthContext } from '@/lib/auth/auth-utils'
 import { belongsToFarm } from '@/lib/farm/farm-ownership'
+import { canLogWeight } from '@/lib/farm/flock-log-access'
 import bcrypt from 'bcryptjs'
 import { redirect } from 'next/navigation'
 import { checkWorkerPermissions } from './staff-actions'
@@ -1454,6 +1455,8 @@ export async function logWeight(data: {
 }) {
   const { userId, activeFarmId } = await getAuthContext()
   if (!activeFarmId) throw new Error('No active farm selected')
+
+  if (!(await canLogWeight())) return { success: false, error: 'Unauthorized: Missing Edit Livestock Permission' }
 
   if (!(await belongsToFarm(prisma, 'livestock', activeFarmId, data.batchId))) {
     return { success: false, error: 'Batch not found' }

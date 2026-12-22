@@ -145,9 +145,7 @@ describe('farm', () => {
 
 describe('permission', () => {
   const all = { ...actions('mine'), ...plain }
-  // On the flock page, whose quick log shows these to everyone who can open it.
-  const open = ['createFeedingLog', 'logWeight']
-  const feeding = ['createFeedFormulation', 'deleteFeedFormulation', 'updateFeedingLog', 'deleteFeedingLog', 'restoreFeedingLog']
+  const feeding = ['createFeedFormulation', 'deleteFeedFormulation', 'createFeedingLog', 'updateFeedingLog', 'deleteFeedingLog', 'restoreFeedingLog']
   const health = ['updateHealthScheduleStatus', 'deleteHealthSchedule', 'createVaccinationSchedule', 'createMedicationSchedule']
   const settings = ['updateFarmSettings', 'updateSalesSettings', 'updateReorderLevel']
   const may = async () => {
@@ -161,18 +159,20 @@ describe('permission', () => {
     expect(await may()).toEqual(Object.keys(all).sort())
   })
 
-  it('lets a member without edit permissions use only the flock quick log', async () => {
+  it('lets a member without edit permissions do nothing', async () => {
     as('ACCOUNTANT', { canViewSales: true, canViewFeeding: true, canViewHealth: true, canViewCustomers: true })
-    expect(await may()).toEqual(open)
+    expect(await may()).toEqual([])
   })
 
   it('keeps what each permission shows buttons for', async () => {
     as('ACCOUNTANT', { canEditFeeding: true })
-    expect(await may()).toEqual([...feeding, ...open].sort())
+    expect(await may()).toEqual([...feeding].sort())
     as('ACCOUNTANT', { canEditHealth: true })
-    expect(await may()).toEqual([...health, ...open].sort())
+    expect(await may()).toEqual([...health].sort())
     as('ACCOUNTANT', { canEditCustomers: true })
-    expect(await may()).toEqual(['createCustomer', ...open])
+    expect(await may()).toEqual(['createCustomer'])
+    as('ACCOUNTANT', { canEditBatches: true })
+    expect(await may()).toEqual(['createBatch', 'logWeight', 'updateBatch'])
     // A customer can also be added while recording a sale.
     as('CASHIER', { canViewSales: true, canEditSales: true, canViewFinance: true })
     expect(await may()).toEqual(expect.arrayContaining(['createCustomer', 'updateOrderStatus']))
@@ -180,11 +180,16 @@ describe('permission', () => {
     expect(await may()).toEqual(expect.arrayContaining(settings))
   })
 
+  it('lets a worker log weights whatever their permissions', async () => {
+    as('WORKER')
+    expect(await may()).toEqual(['logWeight'])
+  })
+
   it('takes nothing from a worker with the usual permissions', async () => {
     as('WORKER', {
       canViewEggs: true, canEditEggs: true, canViewFeeding: true, canEditFeeding: true, canViewMortality: true, canEditMortality: true,
       canViewHealth: true, canEditHealth: true, canViewBatches: true,
     })
-    expect(await may()).toEqual([...feeding, ...health, ...open, 'createEggProduction'].sort())
+    expect(await may()).toEqual([...feeding, ...health, 'createEggProduction', 'logWeight'].sort())
   })
 })

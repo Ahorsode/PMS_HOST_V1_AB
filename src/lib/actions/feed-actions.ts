@@ -4,6 +4,7 @@ import prisma from '@/lib/db'
 import { revalidatePath, unstable_cache } from 'next/cache'
 import { getAuthContext } from '@/lib/auth/auth-utils'
 import { belongsToFarm } from '@/lib/farm/farm-ownership'
+import { canLogFeed } from '@/lib/farm/flock-log-access'
 import { checkWorkerPermissions } from './staff-actions'
 import { FeedType, LivestockType } from '@prisma/client'
 import { checkRateLimit, rateLimitActionError } from '@/lib/performance/rate-limit'
@@ -248,6 +249,8 @@ export async function createFeedingLog(data: {
 }) {
   const { userId, activeFarmId } = await getAuthContext()
   if (!activeFarmId) return { success: false, error: 'No active farm selected' }
+
+  if (!(await canLogFeed())) return { success: false, error: 'Unauthorized: Missing Edit Feeding Permission' }
 
   const limitResult = await checkRateLimit({
     policy: 'feed.write',

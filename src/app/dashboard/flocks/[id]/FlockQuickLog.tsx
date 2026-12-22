@@ -55,6 +55,8 @@ interface Props {
   feedInventory: FeedOption[]
   allocationBatches: AllocationBatch[]
   canEditFinance: boolean
+  canLogFeed: boolean
+  canLogWeight: boolean
 }
 
 const MORTALITY_CATEGORIES = [
@@ -90,12 +92,14 @@ export function FlockQuickLog({
   feedInventory,
   allocationBatches,
   canEditFinance,
+  canLogFeed,
+  canLogWeight,
 }: Props) {
   const [active, setActive] = useState<LogKind | null>(null)
 
   const buttons: { kind: LogKind; label: string; icon: React.ElementType; show: boolean }[] = [
-    { kind: 'weight', label: 'Weight', icon: Scale, show: true },
-    { kind: 'feed', label: 'Feed', icon: Wheat, show: true },
+    { kind: 'weight', label: 'Weight', icon: Scale, show: canLogWeight },
+    { kind: 'feed', label: 'Feed', icon: Wheat, show: canLogFeed },
     { kind: 'eggs', label: 'Eggs', icon: Egg, show: isLayer },
     { kind: 'mortality', label: 'Deaths / sick', icon: Skull, show: true },
     { kind: 'sale', label: 'Sale', icon: Truck, show: true },

@@ -512,6 +512,8 @@ export function MobileFlockDetail({ data, eggsPerCrate = 30 }: { data: any; eggs
           feedInventory={forms.feedInventory}
           allocationBatches={forms.allocationBatches}
           canEditFinance={finance.canEditFinance}
+          canLogFeed={forms.canLogFeed}
+          canLogWeight={forms.canLogWeight}
         />
       </Dialog>
     </div>

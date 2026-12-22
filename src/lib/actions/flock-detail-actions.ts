@@ -2,6 +2,7 @@
 
 import prisma from '@/lib/db'
 import { getAuthContext } from '@/lib/auth/auth-utils'
+import { canLogFeed, canLogWeight } from '@/lib/farm/flock-log-access'
 import { checkWorkerPermissions } from './staff-actions'
 import { computeBatchFinance } from '@/lib/analytics/batch-finance'
 import { buildBatchRevenueItems } from '@/lib/analytics/batch-revenue'
@@ -32,10 +33,12 @@ export async function getFlockDeepDive(id: string) {
   const { userId, activeFarmId } = await getAuthContext()
   if (!activeFarmId) return null
 
-  const [canViewFinance, canEditFinance, canEditHealth] = await Promise.all([
+  const [canViewFinance, canEditFinance, canEditHealth, showFeedLog, showWeightLog] = await Promise.all([
     checkWorkerPermissions('finance', 'view'),
     checkWorkerPermissions('finance', 'edit'),
     checkWorkerPermissions('health', 'edit'),
+    canLogFeed(),
+    canLogWeight(),
   ])
 
   let vaccineInventory: any[] = []
@@ -383,6 +386,8 @@ export async function getFlockDeepDive(id: string) {
       },
       forms: {
         canEditHealth,
+        canLogFeed: showFeedLog,
+        canLogWeight: showWeightLog,
         vaccineInventory,
         medicineInventory,
         feedInventory,
