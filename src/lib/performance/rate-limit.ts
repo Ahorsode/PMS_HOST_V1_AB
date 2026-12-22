@@ -7,6 +7,7 @@ import {
   type RateLimitPolicyName,
 } from "./rate-limit-policies";
 import { getAppSettings } from "@/lib/settings/app-settings";
+import { desktopScope } from "@/lib/desktop/action-scope";
 
 export type { RateLimitPolicyName } from "./rate-limit-policies";
 
@@ -150,7 +151,8 @@ export async function checkRateLimit(input: RateLimitInput): Promise<RateLimitRe
   const policy = await resolvePolicy(input.policy);
   const key = buildKey(input);
 
-  if (isRateLimitDisabled()) {
+  // A desktop may send a day of work at once; pushes have their own limit.
+  if (isRateLimitDisabled() || desktopScope()) {
     return allowResult(input, policy, key);
   }
 

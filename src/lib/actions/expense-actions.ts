@@ -1,13 +1,13 @@
 'use server'
 
-import prisma from '@/lib/db'
+import prisma from '@/lib/db-scoped'
 import { revalidatePath } from 'next/cache'
 import { getAuthContext } from '@/lib/auth/auth-utils'
 import { checkWorkerPermissions } from './staff-actions'
 import { revalidateFarmPerformanceCaches } from '@/lib/performance/cache-tags'
 import { checkRateLimit, rateLimitActionError } from '@/lib/performance/rate-limit'
 import { getSupabaseServerClient } from '@/lib/supabase-server'
-import { randomUUID } from 'crypto'
+import { desktopScope, newRecordId } from '@/lib/desktop/action-scope'
 import { parseFinancialLogDate } from '@/lib/finance/financial-dates'
 import { supplierBelongsToFarm } from '@/lib/suppliers/supplier-ownership'
 
@@ -119,7 +119,7 @@ function prepareAllocations(input: {
       allocatedCents += toCents(amount)
 
       return {
-        id: randomUUID(),
+        id: newRecordId('expenseAllocation'),
         expense_id: input.expenseId,
         batch_id: allocation.batchId,
         farm_id: input.farmId,
@@ -139,7 +139,7 @@ function prepareAllocations(input: {
 
   const createdAt = new Date().toISOString()
   const rows = allocations.map((allocation) => ({
-    id: randomUUID(),
+    id: newRecordId('expenseAllocation'),
     expense_id: input.expenseId,
     batch_id: allocation.batchId,
     farm_id: input.farmId,
@@ -264,7 +264,7 @@ export async function createExpense(data: {
     return { success: false, error: 'Amount must be a positive number' }
   }
 
-  const expenseId = randomUUID()
+  const expenseId = newRecordId('expense')
   const dbCategory = normalizeCategory(data.category)
 
   const dbDescription = data.reference
@@ -311,7 +311,8 @@ export async function createExpense(data: {
       is_deleted: false,
     }
 
-    const supabase = getSupabaseServerClient()
+    // A desktop's change has to stay in its own transaction.
+    const supabase = desktopScope() ? null : getSupabaseServerClient()
     let expense: any = null
     let supabaseBaseInserted = false
 

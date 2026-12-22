@@ -1,6 +1,6 @@
 'use server'
 
-import prisma from '@/lib/db'
+import prisma from '@/lib/db-scoped'
 import { getFarmCurrency } from '@/lib/farm/farm-currency'
 import { formatMoneyCode } from '@/lib/utils'
 import { revalidatePath } from 'next/cache'
@@ -10,6 +10,7 @@ import { checkRateLimit, rateLimitActionError } from '@/lib/performance/rate-lim
 import { revalidateFarmPerformanceCaches } from '@/lib/performance/cache-tags'
 import { parseFinancialLogDate } from '@/lib/finance/financial-dates'
 import { createExpense } from '@/lib/actions/expense-actions'
+import { actionTime } from '@/lib/desktop/action-scope'
 import {
   encodeLedgerAllocation,
   mapLedgerCategoryToExpense,
@@ -299,7 +300,7 @@ export async function settleTransaction(id: string, referenceNum?: string) {
     }
 
     const baseDesc = existing.description || ''
-    const settledSuffix = `Fully settled on ${new Date().toLocaleDateString()}${referenceNum ? ` (ref: ${referenceNum})` : ''}`
+    const settledSuffix = `Fully settled on ${actionTime().toLocaleDateString()}${referenceNum ? ` (ref: ${referenceNum})` : ''}`
     const updatedDesc = baseDesc 
       ? `${baseDesc} | ${settledSuffix}`
       : settledSuffix;
@@ -310,7 +311,7 @@ export async function settleTransaction(id: string, referenceNum?: string) {
         paymentStatus: 'PAID',
         referenceNum: referenceNum || existing.referenceNum,
         description: updatedDesc,
-        settledAt: new Date()
+        settledAt: actionTime()
       }
     })
 

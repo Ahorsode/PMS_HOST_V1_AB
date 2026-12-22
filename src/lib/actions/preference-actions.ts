@@ -1,6 +1,6 @@
 "use server";
 
-import prisma from "@/lib/db";
+import prisma from "@/lib/db-scoped";
 import { revalidateFarmPerformanceCaches } from "@/lib/performance/cache-tags";
 import { getFarmRecord } from "@/lib/farm/farm-record";
 import { getAppSettings } from "@/lib/settings/app-settings";

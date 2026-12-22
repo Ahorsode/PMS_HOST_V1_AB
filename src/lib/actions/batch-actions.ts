@@ -1,10 +1,18 @@
 'use server'
 
-import prisma from '@/lib/db'
+import prisma from '@/lib/db-scoped'
 import { revalidatePath } from 'next/cache'
 import { getAuthContext } from '@/lib/auth/auth-utils'
 import { checkWorkerPermissions } from './staff-actions'
 import { revalidateFarmPerformanceCaches } from '@/lib/performance/cache-tags'
+import {
+  createFlockRecord,
+  deleteFlockRecord,
+  FLOCK_DELETE_REASON_ERROR,
+  isFlockDeleteReason,
+  restoreFlockRecord,
+  updateFlockRecord,
+} from '@/lib/services/flocks'
 import { checkRateLimit, rateLimitActionError } from '@/lib/performance/rate-limit'
 import { LivestockType } from '@prisma/client'
 
@@ -16,7 +24,8 @@ export async function createBatch(data: {
   batchName?: string
   type?: LivestockType
 }) {
-  const { userId, activeFarmId } = await getAuthContext()
+  const { activeFarmId, ...who } = await getAuthContext()
+  const { userId } = who
   if (!activeFarmId) return { success: false, error: 'No active farm selected' }
 
   const hasEditAccess = await checkWorkerPermissions('batches', 'edit')
@@ -26,20 +35,8 @@ export async function createBatch(data: {
   if (!limitResult.ok) return rateLimitActionError(limitResult)
 
   return await (prisma as any).$withFarmContext(userId, activeFarmId, async (tx: any) => {
-    const batch = await tx.livestock.create({
-      data: {
-        houseId: data.houseId,
-        farmId: activeFarmId,
-        breedType: data.breedType,
-        type: data.type || LivestockType.POULTRY_BROILER,
-        batchName: data.batchName || `Unit ${new Date().getTime()}`,
-        initialCount: data.initialCount,
-        currentCount: data.initialCount,
-        arrivalDate: new Date(data.arrivalDate),
-        status: 'active',
-        userId: userId
-      }
-    })
+    // Only the desktop app picks ids itself.
+    const batch = await createFlockRecord({ ...who, farmId: activeFarmId, tx }, { ...data, id: undefined })
     revalidatePath('/dashboard/flocks')
     revalidateFarmPerformanceCaches(activeFarmId)
     return { success: true, id: batch.id, batch }
@@ -60,7 +57,8 @@ export async function updateBatch(id: string, data: {
   growthTargetOverride?: string
   type?: LivestockType
 }) {
-  const { userId, activeFarmId } = await getAuthContext()
+  const { activeFarmId, ...who } = await getAuthContext()
+  const { userId } = who
   if (!activeFarmId) return { success: false, error: 'No active farm selected' }
 
   const hasEditAccess = await checkWorkerPermissions('batches', 'edit')
@@ -70,29 +68,7 @@ export async function updateBatch(id: string, data: {
   if (!limitResult.ok) return rateLimitActionError(limitResult)
 
   return await (prisma as any).$withFarmContext(userId, activeFarmId, async (tx: any) => {
-    // 1. Fetch existing to handle count synchronization
-    const existing = await tx.livestock.findUnique({
-      where: { id, farmId: activeFarmId },
-      select: { initialCount: true, currentCount: true }
-    })
-
-    if (!existing) throw new Error('Batch not found')
-
-    const updateData: any = {
-      ...data,
-      arrivalDate: data.arrivalDate ? new Date(data.arrivalDate) : undefined,
-    }
-
-    // 2. If initialCount is being changed, synchronize currentCount
-    if (data.initialCount !== undefined && data.initialCount !== existing.initialCount) {
-      const diff = data.initialCount - existing.initialCount
-      updateData.currentCount = (existing.currentCount || 0) + diff
-    }
-
-    const batch = await tx.livestock.update({
-      where: { id, farmId: activeFarmId },
-      data: updateData
-    })
+    const batch = await updateFlockRecord({ ...who, farmId: activeFarmId, tx }, id, data)
     
     revalidatePath('/dashboard/flocks')
     revalidateFarmPerformanceCaches(activeFarmId)
@@ -104,35 +80,20 @@ export async function updateBatch(id: string, data: {
 }
 
 export async function deleteBatch(id: string, reason: string) {
-  const { userId, activeFarmId } = await getAuthContext()
+  const { activeFarmId, ...who } = await getAuthContext()
+  const { userId } = who
   if (!activeFarmId) return { success: false, error: 'No active farm selected' }
 
   const hasEditAccess = await checkWorkerPermissions('batches', 'edit')
   if (!hasEditAccess) return { success: false, error: 'Unauthorized: Missing Edit Batches Permission' }
 
-  if (!reason || reason.trim().length < 5) return { success: false, error: 'A valid reason is required for deletion' }
+  if (!isFlockDeleteReason(reason)) return { success: false, error: FLOCK_DELETE_REASON_ERROR }
 
   const limitResult = await checkRateLimit({ policy: 'production.write', scope: 'deleteBatch', farmId: activeFarmId, userId })
   if (!limitResult.ok) return rateLimitActionError(limitResult)
 
   return await (prisma as any).$withFarmContext(userId, activeFarmId, async (tx: any) => {
-    const existing = await tx.livestock.findUnique({ where: { id, farmId: activeFarmId } })
-    if (existing) {
-      await tx.deleteLog.create({
-        data: {
-          userId,
-          farmId: activeFarmId,
-          tableName: 'livestock',
-          deletedDataCsv: JSON.stringify(existing),
-          reason: reason.trim()
-        }
-      })
-    }
-
-    await tx.livestock.update({
-      where: { id, farmId: activeFarmId },
-      data: { isDeleted: true, deletedAt: new Date() }
-    })
+    await deleteFlockRecord({ ...who, farmId: activeFarmId, tx }, id, reason)
     revalidatePath('/dashboard/flocks')
     revalidateFarmPerformanceCaches(activeFarmId)
     return { success: true }
@@ -143,7 +104,8 @@ export async function deleteBatch(id: string, reason: string) {
 }
 
 export async function restoreBatch(id: string) {
-  const { userId, activeFarmId } = await getAuthContext()
+  const { activeFarmId, ...who } = await getAuthContext()
+  const { userId } = who
   if (!activeFarmId) return { success: false, error: 'No active farm selected' }
 
   const hasEditAccess = await checkWorkerPermissions('batches', 'edit')
@@ -153,10 +115,7 @@ export async function restoreBatch(id: string) {
   if (!limitResult.ok) return rateLimitActionError(limitResult)
 
   return await (prisma as any).$withFarmContext(userId, activeFarmId, async (tx: any) => {
-    await tx.livestock.update({
-      where: { id, farmId: activeFarmId },
-      data: { isDeleted: false, deletedAt: null }
-    })
+    await restoreFlockRecord({ ...who, farmId: activeFarmId, tx }, id)
     revalidatePath('/dashboard/flocks')
     revalidatePath('/dashboard/settings/trash')
     revalidateFarmPerformanceCaches(activeFarmId)

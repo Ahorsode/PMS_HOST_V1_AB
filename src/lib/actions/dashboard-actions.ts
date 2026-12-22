@@ -1,6 +1,7 @@
 'use server'
 
-import prisma from '@/lib/db'
+import { canManageHouses, createHouseRecord } from '@/lib/services/houses'
+import prisma from '@/lib/db-scoped'
 import { revalidatePath, unstable_cache } from 'next/cache'
 import { getAuthContext } from '@/lib/auth/auth-utils'
 import bcrypt from 'bcryptjs'
@@ -926,16 +927,11 @@ export async function setFarmCountry(country: string) {
 }
 
 export async function createHouse(data: { houseNumber: string, capacity: number } | FormData) {
-  const { userId, activeFarmId } = await getAuthContext()
+  const { activeFarmId, ...who } = await getAuthContext()
   if (!activeFarmId) throw new Error('No active farm selected')
+  const { userId } = who
 
-  // House creation should be Owner-only or Manager
-  const membership = await prisma.farmMember.findUnique({
-    where: { farmId_userId: { farmId: activeFarmId, userId } }
-  })
-  const farm = await prisma.farm.findUnique({ where: { id: activeFarmId } })
-  
-  if (farm?.userId !== userId && membership?.role !== 'MANAGER') {
+  if (!canManageHouses(who)) {
     throw new Error('Unauthorized')
   }
 
@@ -951,14 +947,7 @@ export async function createHouse(data: { houseNumber: string, capacity: number 
   }
 
   return await (prisma as any).$withFarmContext(userId, activeFarmId, async (tx: any) => {
-    const house = await tx.house.create({
-      data: {
-        name: houseName,
-        capacity: houseCapacity,
-        farmId: activeFarmId,
-        userId: userId
-      }
-    })
+    const house = await createHouseRecord({ ...who, farmId: activeFarmId, tx }, { name: houseName, capacity: houseCapacity })
     revalidatePath('/dashboard/settings')
     revalidatePath('/dashboard/houses')
     revalidatePath('/dashboard')
