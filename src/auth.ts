@@ -8,13 +8,10 @@ import prisma from '@/lib/db';
 import {
   acceptPendingInvitationForUser,
   completeGoogleSignIn,
-  findUserByLoginIdentifier,
-  normalizePhoneNumber,
   recordUserSession,
 } from '@/lib/auth/auth-utils';
-import { checkLoginSecret } from '@/lib/auth/login-credentials';
+import { loginWithPassword } from '@/lib/auth/password-login';
 import { getCachedSessionVersion, setCachedSessionVersion } from '@/lib/performance/session-version-cache';
-import { checkRateLimit } from '@/lib/performance/rate-limit';
 
 const SECURITY_PERMISSION_UPDATE_MESSAGE = 'Your security permissions have been updated. Please sign in again to activate your new features.';
 
@@ -268,79 +265,23 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           console.error('[auth] failed to retrieve client IP:', e);
         }
 
-        // ── Rate-limit check (brute-force protection) ─────────────────────
-        const rl = await checkRateLimit({
-          policy: 'auth.signin',
-          ip: ip,
+        const result = await loginWithPassword({
+          identifier: credentials.identifier as string,
+          password: credentials.password as string,
+          ip,
         });
-        if (!rl.ok) {
-          console.warn('[auth] credentials signin rate-limited', { ip });
-          return null;
-        }
-        // ─────────────────────────────────────────────────────────────────
+        if (!result.ok) return null;
 
-        let identifier = credentials.identifier as string;
-        const password = credentials.password as string;
-
-        // If it's not an email, normalize it as a phone number
-        if (!identifier.includes('@')) {
-          identifier = normalizePhoneNumber(identifier) || identifier;
-        }
-
-        // Per-account limit as well as per-IP (SEC-11), so guessing one
-        // account's password from many IPs is also slowed down.
-        const accountLimit = await checkRateLimit({
-          policy: 'auth.signin',
-          scope: 'account',
-          userId: identifier.trim().toLowerCase(),
-        });
-        if (!accountLimit.ok) {
-          console.warn('[auth] credentials signin rate-limited for account');
-          return null;
-        }
-
-        const user = await findUserByLoginIdentifier(identifier);
-
-        if (user && user.password) {
-          const check = await checkLoginSecret(user, password);
-
-          if (!check.ok) {
-            console.warn('[auth] credentials signin failed', {
-              reason: check.reason,
-              identifier: identifier.includes('@') ? identifier : '[phone]',
-            });
-            return null;
-          }
-
-          // Invite codes work once: the user must now choose their own password.
-          if (check.usedInviteCode) {
-            await prisma.user.update({
-              where: { id: user.id },
-              data: { inviteCodeExpiresAt: new Date() },
-            });
-          }
-
-          const acceptedFarmId = await acceptPendingInvitationForUser(user.id);
-
-          const membership = await prisma.farmMember.findFirst({
-            where: { userId: user.id },
-          });
-          
-          return {
-            id: user.id,
-            email: user.email,
-            name: `${user.firstname} ${user.surname}`,
-            role: user.role,
-            mustChangePassword: user.mustChangePassword,
-            sessionVersion: user.sessionVersion,
-            activeFarmId: membership?.farmId ?? acceptedFarmId ?? undefined,
-          }; 
-        }
-
-        console.warn('[auth] credentials signin failed: user not found or no password', {
-          identifier: identifier.includes('@') ? identifier : '[phone]',
-        });
-        return null;
+        const { user, activeFarmId } = result;
+        return {
+          id: user.id,
+          email: user.email,
+          name: `${user.firstname} ${user.surname}`,
+          role: user.role,
+          mustChangePassword: user.mustChangePassword,
+          sessionVersion: user.sessionVersion,
+          activeFarmId,
+        };
       }
     }),
   ],

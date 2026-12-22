@@ -4,30 +4,22 @@ import prisma from '@/lib/db'
 import { revalidateFarmPerformanceCaches } from '@/lib/performance/cache-tags'
 import { revalidatePath } from 'next/cache'
 import { getAuthContext } from '@/lib/auth/auth-utils'
-import { checkWorkerPermissions } from './staff-actions'
+import { canManageHouses, deleteHouseRecord, updateHouseRecord } from '@/lib/services/houses'
 
 export async function updateHouse(id: string, data: {
   name?: string
   capacity?: number
 }) {
-  const { userId, activeFarmId } = await getAuthContext()
+  const { activeFarmId, ...who } = await getAuthContext()
   if (!activeFarmId) return { success: false, error: 'No active farm selected' }
+  const { userId } = who
 
-  // House management should be Owner or Manager
-  const membership = await prisma.farmMember.findUnique({
-    where: { farmId_userId: { farmId: activeFarmId, userId } }
-  })
-  const farm = await prisma.farm.findUnique({ where: { id: activeFarmId } })
-  
-  if (farm?.userId !== userId && membership?.role !== 'MANAGER') {
+  if (!canManageHouses(who)) {
     return { success: false, error: 'Unauthorized' }
   }
 
   return await (prisma as any).$withFarmContext(userId, activeFarmId, async (tx: any) => {
-    const house = await tx.house.update({
-      where: { id, farmId: activeFarmId },
-      data
-    })
+    const house = await updateHouseRecord({ ...who, farmId: activeFarmId, tx }, id, data)
     revalidatePath('/dashboard/settings')
     revalidatePath('/dashboard/houses')
     revalidateFarmPerformanceCaches(activeFarmId)
@@ -46,23 +38,16 @@ export async function updateHouse(id: string, data: {
 }
 
 export async function deleteHouse(id: string) {
-  const { userId, activeFarmId } = await getAuthContext()
+  const { activeFarmId, ...who } = await getAuthContext()
   if (!activeFarmId) return { success: false, error: 'No active farm selected' }
+  const { userId } = who
 
-  // House management should be Owner or Manager
-  const membership = await prisma.farmMember.findUnique({
-    where: { farmId_userId: { farmId: activeFarmId, userId } }
-  })
-  const farm = await prisma.farm.findUnique({ where: { id: activeFarmId } })
-  
-  if (farm?.userId !== userId && membership?.role !== 'MANAGER') {
+  if (!canManageHouses(who)) {
     return { success: false, error: 'Unauthorized' }
   }
 
   return await (prisma as any).$withFarmContext(userId, activeFarmId, async (tx: any) => {
-    await tx.house.delete({
-      where: { id, farmId: activeFarmId }
-    })
+    await deleteHouseRecord({ ...who, farmId: activeFarmId, tx }, id)
     revalidatePath('/dashboard/settings')
     revalidatePath('/dashboard/houses')
     revalidateFarmPerformanceCaches(activeFarmId)

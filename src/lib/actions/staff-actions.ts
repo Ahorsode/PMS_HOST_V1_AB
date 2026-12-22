@@ -1,5 +1,6 @@
 'use server'
 
+import { hasModulePermission, type PermissionModule } from '@/lib/auth/module-permissions'
 import prisma from '@/lib/db'
 import { revalidatePath } from 'next/cache'
 import {
@@ -928,40 +929,8 @@ export async function resetWorkerPermissions(targetUserId: string) {
  * Hardened contextual permission checker.
  * Identifies role based on farm membership, not global user role.
  */
-export async function checkWorkerPermissions(
-  module: 'finance' | 'inventory' | 'batches' | 'sales' | 'eggs' | 'feeding' | 'houses' | 'mortality' | 'health' | 'customers' | 'team', 
-  action: 'view' | 'edit'
-) {
+export async function checkWorkerPermissions(module: PermissionModule, action: 'view' | 'edit') {
   const { role, activeFarmId, permissions, isFarmOwner } = await getAuthContext()
   if (!activeFarmId) return false
-  
-  try {
-    // Absolute Creator Bypass
-    if (isFarmOwner) return true
-    if (!role) return false
-    
-    // Owner/manager bypass. Other staff roles are controlled by UserPermission.
-    if (role === 'MANAGER') return true
-
-    const permissionMap = {
-      finance: ['canViewFinance', 'canEditFinance'],
-      inventory: ['canViewInventory', 'canEditInventory'],
-      batches: ['canViewBatches', 'canEditBatches'],
-      sales: ['canViewSales', 'canEditSales'],
-      eggs: ['canViewEggs', 'canEditEggs'],
-      feeding: ['canViewFeeding', 'canEditFeeding'],
-      houses: ['canViewHouses', 'canEditHouses'],
-      mortality: ['canViewMortality', 'canEditMortality'],
-      health: ['canViewHealth', 'canEditHealth'],
-      customers: ['canViewCustomers', 'canEditCustomers'],
-      team: ['canViewTeam', 'canEditTeam'],
-    } as const
-
-    const [viewKey, editKey] = permissionMap[module]
-    if (action === 'view') return !!permissions?.[viewKey] || !!permissions?.[editKey]
-    return !!permissions?.[editKey]
-  } catch (error) {
-    console.error('Permission check failure:', error)
-    return false
-  }
+  return hasModulePermission({ role, isFarmOwner, permissions }, module, action)
 }

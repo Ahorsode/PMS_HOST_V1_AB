@@ -121,24 +121,7 @@ export const getAuthContext = cache(async () => {
 
   const activeFarmIdFromSession = (session.user as any).activeFarmId as string | undefined
 
-  const data = await prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      role: true,
-      sessionVersion: true,
-      securityNotice: true,
-      farms: {
-        select: { id: true }
-      },
-      memberships: {
-        select: {
-          farmId: true,
-          role: true
-        }
-      },
-      userPermissions: true
-    }
-  })
+  const data = await loadFarmUser(userId)
 
   if (!data) {
     throw new Error('Unauthorized')
@@ -159,6 +142,35 @@ export const getAuthContext = cache(async () => {
     data.farms[0]?.id ||
     data.memberships[0]?.farmId
 
+  return resolveFarmRole(userId, data, candidateFarmId, sessionUser.role)
+})
+
+/** A user with what decides their role on each farm. */
+export function loadFarmUser(userId: string) {
+  return prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      role: true,
+      sessionVersion: true,
+      securityNotice: true,
+      farms: {
+        select: { id: true }
+      },
+      memberships: {
+        select: {
+          farmId: true,
+          role: true
+        }
+      },
+      userPermissions: true
+    }
+  })
+}
+
+type FarmUser = NonNullable<Awaited<ReturnType<typeof loadFarmUser>>>
+
+/** The user's role and permissions on a farm they own or belong to; no farm when their seat is locked. */
+export async function resolveFarmRole(userId: string, data: FarmUser, candidateFarmId: string | undefined, fallbackRole?: string) {
   // Staff whose seat is paused or over the plan's staff limit lose farm access.
   const isOwnFarm = !!candidateFarmId && data.farms.some((farm) => farm.id === candidateFarmId)
   const activeFarmId =
@@ -173,12 +185,12 @@ export const getAuthContext = cache(async () => {
     ? data.userPermissions.find((item) => item.farmId === activeFarmId) || null
     : null
   const isFarmOwner = !!activeFarmId && data.farms.some((farm) => farm.id === activeFarmId)
-  const role = membership?.role || (isFarmOwner ? 'OWNER' : (data.role === 'OWNER' ? 'WORKER' : data.role || sessionUser.role || 'WORKER'))
+  const role = membership?.role || (isFarmOwner ? 'OWNER' : (data.role === 'OWNER' ? 'WORKER' : data.role || fallbackRole || 'WORKER'))
 
   // membershipRole is the user's role on the farm exactly as stored (null when
   // they have no membership row); role above also covers owners and defaults.
   return { userId, activeFarmId, role, permissions, isFarmOwner, membershipRole: membership?.role ?? null }
-})
+}
 
 export function hasPermission(role: string, permissions: any, action: string): boolean {
   if (role === 'OWNER' || role === 'MANAGER') return true;

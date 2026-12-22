@@ -26,6 +26,8 @@ export const RATE_LIMIT_POLICY_NAMES = [
   "billing.checkout",
   "account.export",
   "team.message",
+  "desktop.refresh",
+  "desktop.sync",
 ] as const;
 
 export type RateLimitPolicyName = (typeof RATE_LIMIT_POLICY_NAMES)[number];
@@ -49,6 +51,8 @@ export const RATE_LIMIT_POLICIES: Record<RateLimitPolicyName, RateLimitPolicy> =
   "billing.checkout": { limit: 10, window: "10 m", sensitivity: "financial" },
   "account.export": { limit: 3, window: "10 m", sensitivity: "authenticated" },
   "team.message": { limit: 30, window: "1 m", sensitivity: "authenticated" },
+  "desktop.refresh": { limit: 30, window: "1 m", sensitivity: "public" },
+  "desktop.sync": { limit: 120, window: "1 m", sensitivity: "authenticated" },
 };
 
 export const RATE_LIMIT_POLICY_LABELS: Record<RateLimitPolicyName, string> = {
@@ -70,6 +74,8 @@ export const RATE_LIMIT_POLICY_LABELS: Record<RateLimitPolicyName, string> = {
   "billing.checkout": "Paystack checkouts",
   "account.export": "Account data exports",
   "team.message": "Team chat messages",
+  "desktop.refresh": "Desktop session renewals",
+  "desktop.sync": "Desktop sync requests",
 };
 
 /** "15 m" -> 15 minutes, "1 h" -> 60. */

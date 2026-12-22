@@ -46,3 +46,51 @@ jobs:
           AUTH_SECRET: ${{ secrets.AUTH_SECRET || 'ci-build-placeholder-secret' }}
           NEXTAUTH_URL: ${{ secrets.NEXTAUTH_URL || 'http://localhost:3000' }}
           SKIP_ENV_VALIDATION: true
+
+  desktop-sync:
+    name: Desktop sync on Postgres
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: pl_sync
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://postgres@localhost:5432/pl_sync
+      DIRECT_URL: postgresql://postgres@localhost:5432/pl_sync
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # Twice, because a migration that failed half way must be safe to run again.
+      - name: Create the database
+        run: |
+          psql "$DATABASE_URL" -c 'CREATE SEQUENCE order_invoice_number_seq'
+          npx prisma db push --skip-generate
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f prisma/migrations/20261222120000_desktop_sync/migration.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f prisma/migrations/20261222120000_desktop_sync/migration.sql
+
+      - name: Run the sync tests
+        run: npx vitest run src/lib/desktop
+        env:
+          SYNC_TEST_DATABASE_URL: ${{ env.DATABASE_URL }}
